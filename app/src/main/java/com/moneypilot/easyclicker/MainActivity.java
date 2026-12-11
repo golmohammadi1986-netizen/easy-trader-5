@@ -386,6 +386,10 @@ public class MainActivity extends Activity {
             toast("ابتدا متن شفافیت را بپذیر.");
             return;
         }
+        if (prefs.getBoolean("running", false) || prefs.getBoolean("counting_down", false)) {
+            toast("یک اجرا فعال است؛ ابتدا آن را متوقف کن.");
+            return;
+        }
         if (!isAccessibilityServiceEnabled()) {
             toast("ابتدا سرویس دسترس‌پذیری را در تنظیمات اندروید فعال کن.");
             return;
@@ -448,6 +452,10 @@ public class MainActivity extends Activity {
             toast("ابتدا متن شفافیت را بپذیر.");
             return;
         }
+        if (prefs.getBoolean("running", false) || prefs.getBoolean("counting_down", false)) {
+            toast("برای تغییر تنظیمات، ابتدا اجرا را متوقف کن.");
+            return;
+        }
         int[] size = screenSize();
         try {
             TapPoint.parse(pointsInput.getText().toString(), size[0], size[1]);
@@ -493,9 +501,15 @@ public class MainActivity extends Activity {
         screenStatus.setText("ابعاد نمایشگر: " + size[0] + " × " + size[1] + " پیکسل");
         String status = prefs.getString("status_message", "متوقف");
         int done = prefs.getInt("done", 0);
+        boolean active = prefs.getBoolean("running", false) || prefs.getBoolean("counting_down", false);
         runStatus.setText("وضعیت اجرا: " + status + "  |  لمس موفق: " + done);
-        if (startButton != null) startButton.setEnabled(consentAccepted && enabled && connected);
+        if (startButton != null) startButton.setEnabled(consentAccepted && enabled && connected && !active);
         if (enableButton != null) enableButton.setEnabled(consentAccepted);
+        if (pauseButton != null) pauseButton.setEnabled(consentAccepted && prefs.getBoolean("running", false));
+        if (pointsInput != null) pointsInput.setEnabled(consentAccepted && !active);
+        if (intervalInput != null) intervalInput.setEnabled(consentAccepted && !active);
+        if (limitInput != null) limitInput.setEnabled(consentAccepted && !active);
+        if (countdownInput != null) countdownInput.setEnabled(consentAccepted && !active);
     }
 
     private void toast(String value) {
