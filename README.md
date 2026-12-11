@@ -24,5 +24,13 @@ The service is not marked isAccessibilityTool=true: this is a general-purpose au
 ## Safety limits
 This is a generic touch utility. It does not log in to other apps, read passwords or OTPs, submit financial transactions, schedule actions before a permitted session, jump queues, or bypass a target app's limits. Use only where automation is expressly allowed. Always test on a harmless screen first.
 
+## Install on Samsung / Android
+1. Download and open the APK, then allow installation from the file manager or browser you used.
+2. Open ClickYar and read the in-app disclosure; tap the consent button.
+3. Open Android Settings → Accessibility → Installed apps and try to enable the ClickYar service.
+4. On Android 13 and later, a sideloaded APK may show “Restricted setting”. If that happens, open Settings → Apps → ClickYar → More (⋮) → Allow restricted settings, confirm only if you trust this app, then return to Accessibility and enable the service. The app includes a shortcut to its App info screen.
+5. No “Display over other apps” permission is needed: the floating panel uses the AccessibilityService overlay type.
+6. Enter coordinates in physical screen pixels, save settings, and start. Drag the panel's top handle to move it; use Pause or Stop at any time.
+
 ## Build and verification
 GitHub Actions runs unit tests, Android lint, and an Android 16 (API 36) debug build. The APK is uploaded only if all steps succeed.

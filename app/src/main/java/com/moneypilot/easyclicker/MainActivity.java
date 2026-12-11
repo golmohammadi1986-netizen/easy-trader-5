@@ -7,6 +7,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.Point;
+import android.net.Uri;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
@@ -180,13 +181,25 @@ public class MainActivity extends Activity {
 
         LinearLayout permissionCard = card();
         addSectionTitle(permissionCard, "فعال‌سازی سرویس");
-        permissionCard.addView(body("برای اجرای لمس، اندروید باید سرویس این برنامه را به‌صورت دستی و از تنظیمات خودش فعال کند. "
-                + "این برنامه نمی‌تواند این اجازه را به‌جای تو فعال کند."), matchWrap());
+        TextView permissionHint = body("برای اجرای لمس، اندروید باید سرویس این برنامه را به‌صورت دستی و از تنظیمات خودش فعال کند. "
+                + "این برنامه نمی‌تواند این اجازه را به‌جای تو فعال کند. اگر اندروید ۱۳ یا بالاتر به‌دلیل نصب مستقیم APK دسترسی را قفل کرد، "
+                + "ابتدا تلاش کن سرویس را فعال کنی؛ سپس در اطلاعات برنامه از منوی ⋮ گزینه Allow restricted settings را انتخاب کن. "
+                + "این اجازه حساس است؛ فقط وقتی ادامه بده که به منبع و سازنده برنامه اعتماد داری.");
+        permissionCard.addView(permissionHint, matchWrap());
         enableButton = button("باز کردن تنظیمات دسترس‌پذیری", TEAL);
         enableButton.setOnClickListener(v -> openAccessibilitySettings());
         LinearLayout.LayoutParams buttonParams = matchWrap();
         buttonParams.topMargin = dp(10);
         permissionCard.addView(enableButton, buttonParams);
+        Button appInfoButton = button("اطلاعات برنامه و اجازه‌های محدود", Color.rgb(65, 94, 111));
+        appInfoButton.setOnClickListener(v -> {
+            Intent details = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:" + getPackageName()));
+            startActivity(details);
+        });
+        LinearLayout.LayoutParams appInfoParams = matchWrap();
+        appInfoParams.topMargin = dp(8);
+        permissionCard.addView(appInfoButton, appInfoParams);
         root.addView(permissionCard, sectionParams());
 
         LinearLayout actions = card();
