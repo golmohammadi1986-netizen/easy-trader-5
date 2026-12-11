@@ -48,7 +48,7 @@ jobs:
           AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
           APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
           "$AAPT" dump badging "$APK" > /tmp/apk-badging.txt
-          grep -q "package: name='com.moneypilot.easyclicker' versionCode='2' versionName='2.0.0'" /tmp/apk-badging.txt
+          grep -q "package: name='com.moneypilot.easyclicker' versionCode='3' versionName='2.1.0'" /tmp/apk-badging.txt
           grep -q "sdkVersion:'24'" /tmp/apk-badging.txt
           grep -q "targetSdkVersion:'36'" /tmp/apk-badging.txt
           "$AAPT" dump xmltree "$APK" AndroidManifest.xml > /tmp/apk-manifest.txt
@@ -67,7 +67,7 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: ClickYar-2.0.0-debug-apk
+          name: ClickYar-2.1.0-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
