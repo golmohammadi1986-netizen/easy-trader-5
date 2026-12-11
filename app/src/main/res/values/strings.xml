@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">EasyTrader Clicker</string>
+    <string name="accessibility_description">Runs user-started, repeated screen tap gestures at coordinates entered by the user.</string>
+</resources>
