@@ -1,10 +1,6 @@
 package com.moneypilot.easyclicker;
 
 import android.accessibilityservice.AccessibilityService;
-import android.content.BroadcastReceiver;
-import android.content.Context;
-import android.content.Intent;
-import android.content.IntentFilter;
 import android.accessibilityservice.AccessibilityServiceInfo;
 import android.accessibilityservice.GestureDescription;
 import android.graphics.Color;
@@ -38,14 +34,6 @@ public class TapAccessibilityService extends AccessibilityService {
     private WindowManager.LayoutParams panelParams;
     private boolean gestureInFlight = false;
     private boolean destroyed = false;
-    private boolean screenOffReceiverRegistered = false;
-    private final BroadcastReceiver screenOffReceiver = new BroadcastReceiver() {
-        @Override public void onReceive(Context context, Intent intent) {
-            if (Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) {
-                stopRun("نمایشگر خاموش شد؛ اجرا متوقف شد");
-            }
-        }
-    };
     private long activeRunToken = -1L;
     private long lastDispatchElapsed = 0L;
     private int activePointIndex = 0;
@@ -252,15 +240,6 @@ public class TapAccessibilityService extends AccessibilityService {
         destroyed = false;
         instance = this;
         windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
-        if (!screenOffReceiverRegistered) {
-            IntentFilter screenFilter = new IntentFilter(Intent.ACTION_SCREEN_OFF);
-            if (Build.VERSION.SDK_INT >= 33) {
-                registerReceiver(screenOffReceiver, screenFilter, Context.RECEIVER_NOT_EXPORTED);
-            } else {
-                registerReceiver(screenOffReceiver, screenFilter);
-            }
-            screenOffReceiverRegistered = true;
-        }
         SharedState previous = readState();
         if (previous.running || previous.countingDown) {
             prefs().edit().putBoolean("running", false).putBoolean("counting_down", false)
@@ -290,10 +269,6 @@ public class TapAccessibilityService extends AccessibilityService {
     @Override public void onDestroy() {
         destroyed = true;
         handler.removeCallbacks(ticker);
-        if (screenOffReceiverRegistered) {
-            try { unregisterReceiver(screenOffReceiver); } catch (Exception ignored) { }
-            screenOffReceiverRegistered = false;
-        }
         prefs().edit().putBoolean("running", false).putBoolean("counting_down", false)
                 .putBoolean("paused", false).putString("status_message", "سرویس غیرفعال شد").apply();
         activeRunToken = -1L;
