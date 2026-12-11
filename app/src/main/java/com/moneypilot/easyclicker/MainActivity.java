@@ -397,7 +397,8 @@ public class MainActivity extends Activity {
         pointsInput.setEnabled(enabled);
         intervalInput.setEnabled(enabled);
         limitInput.setEnabled(enabled);
-        countdownInput.setEnabled(enabled);\n        if (reminderButton != null) reminderButton.setEnabled(enabled);
+        countdownInput.setEnabled(enabled);
+        if (reminderButton != null) reminderButton.setEnabled(enabled);
     }
 
     private boolean isAccessibilityServiceEnabled() {
@@ -529,7 +530,7 @@ public class MainActivity extends Activity {
             reminderStatus.setText("یادآوری فعالی تنظیم نشده است. در زمان انتخاب‌شده فقط اعلان دریافت می‌کنی؛ شروع لمس همچنان باید با زدن دکمه شروع توسط خودت انجام شود.");
         } else {
             reminderStatus.setText("یادآور بعدی: " + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(new Date(at))
-                    + "\\nاین اعلان فقط برنامه را باز می‌کند؛ هیچ لمسی خودکار شروع نمی‌شود.");
+                    + "\nاین اعلان فقط برنامه را باز می‌کند؛ هیچ لمسی خودکار شروع نمی‌شود.");
         }
     }
 
