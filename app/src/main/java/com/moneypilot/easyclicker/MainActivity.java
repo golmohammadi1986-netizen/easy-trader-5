@@ -2,6 +2,10 @@ package com.moneypilot.easyclicker;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.AlarmManager;
+import android.app.TimePickerDialog;
+import android.app.PendingIntent;
+import android.Manifest;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -11,6 +15,7 @@ import android.net.Uri;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -29,6 +34,10 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.util.Calendar;
+import java.util.Date;
+import java.text.DateFormat;
+
 import java.util.List;
 
 public class MainActivity extends Activity {
@@ -42,7 +51,8 @@ public class MainActivity extends Activity {
     private SharedPreferences prefs;
     private EditText pointsInput, intervalInput, limitInput, countdownInput;
     private TextView serviceStatus, runStatus, screenStatus;
-    private Button acceptButton, startButton, enableButton, pauseButton;
+    private Button acceptButton, startButton, enableButton, pauseButton, reminderButton;
+    private TextView reminderStatus;
     private boolean consentAccepted;
 
     private final Runnable refreshRunnable = new Runnable() {
@@ -178,6 +188,24 @@ public class MainActivity extends Activity {
         hint.setPadding(0, dp(10), 0, 0);
         settingsCard.addView(hint, matchWrap());
         root.addView(settingsCard, sectionParams());
+
+        LinearLayout reminderCard = card();
+        addSectionTitle(reminderCard, "یادآور زمان شروع");
+        reminderStatus = body("یادآوری فعالی تنظیم نشده است. در زمان انتخاب‌شده فقط اعلان دریافت می‌کنی؛ شروع لمس همچنان باید با زدن دکمه شروع توسط خودت انجام شود.");
+        reminderCard.addView(reminderStatus, matchWrap());
+        reminderButton = button("تنظیم یادآور", TEAL);
+        reminderButton.setOnClickListener(v -> showReminderPicker());
+        LinearLayout.LayoutParams reminderParams = matchWrap();
+        reminderParams.topMargin = dp(8);
+        reminderCard.addView(reminderButton, reminderParams);
+        Button cancelReminderButton = button("لغو یادآور", Color.rgb(231, 239, 235));
+        cancelReminderButton.setTextColor(INK);
+        cancelReminderButton.setOnClickListener(v -> cancelReminder());
+        LinearLayout.LayoutParams cancelReminderParams = matchWrap();
+        cancelReminderParams.topMargin = dp(6);
+        reminderCard.addView(cancelReminderButton, cancelReminderParams);
+        root.addView(reminderCard, sectionParams());
+        updateReminderStatus();
 
         LinearLayout permissionCard = card();
         addSectionTitle(permissionCard, "فعال‌سازی سرویس");
@@ -369,7 +397,7 @@ public class MainActivity extends Activity {
         pointsInput.setEnabled(enabled);
         intervalInput.setEnabled(enabled);
         limitInput.setEnabled(enabled);
-        countdownInput.setEnabled(enabled);
+        countdownInput.setEnabled(enabled);\n        if (reminderButton != null) reminderButton.setEnabled(enabled);
     }
 
     private boolean isAccessibilityServiceEnabled() {
@@ -448,6 +476,61 @@ public class MainActivity extends Activity {
                     .setNegativeButton("انصراف", null)
                     .setPositiveButton("تأیید و شروع", (dialog, which) -> begin.run()).show();
         } else begin.run();
+    }
+
+    private void showReminderPicker() {
+        if (!consentAccepted) { toast("ابتدا متن شفافیت را بپذیر."); return; }
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 7302);
+            toast("اجازه اعلان را بده و دوباره روی تنظیم یادآور بزن.");
+            return;
+        }
+        Calendar now = Calendar.getInstance();
+        new TimePickerDialog(this, (view, hour, minute) -> {
+            Calendar target = Calendar.getInstance();
+            target.set(Calendar.HOUR_OF_DAY, hour);
+            target.set(Calendar.MINUTE, minute);
+            target.set(Calendar.SECOND, 0);
+            target.set(Calendar.MILLISECOND, 0);
+            if (target.getTimeInMillis() <= System.currentTimeMillis()) target.add(Calendar.DAY_OF_YEAR, 1);
+            scheduleReminder(target.getTimeInMillis());
+        }, now.get(Calendar.HOUR_OF_DAY), now.get(Calendar.MINUTE), true).show();
+    }
+
+    private void scheduleReminder(long triggerAtMillis) {
+        AlarmManager alarms = (AlarmManager) getSystemService(ALARM_SERVICE);
+        if (alarms == null) { toast("زمان‌بندی یادآور در این دستگاه در دسترس نیست."); return; }
+        Intent intent = new Intent(this, ReminderReceiver.class);
+        PendingIntent pending = PendingIntent.getBroadcast(this, 7301, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pending);
+        prefs.edit().putLong("reminder_at", triggerAtMillis).apply();
+        updateReminderStatus();
+        toast("یادآور ثبت شد؛ در آن زمان فقط اعلان می‌آید و شروع دستی است.");
+    }
+
+    private void cancelReminder() {
+        AlarmManager alarms = (AlarmManager) getSystemService(ALARM_SERVICE);
+        Intent intent = new Intent(this, ReminderReceiver.class);
+        PendingIntent pending = PendingIntent.getBroadcast(this, 7301, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        if (alarms != null) alarms.cancel(pending);
+        pending.cancel();
+        prefs.edit().remove("reminder_at").apply();
+        updateReminderStatus();
+        toast("یادآور لغو شد.");
+    }
+
+    private void updateReminderStatus() {
+        if (reminderStatus == null || prefs == null) return;
+        long at = prefs.getLong("reminder_at", 0L);
+        if (at <= System.currentTimeMillis()) {
+            reminderStatus.setText("یادآوری فعالی تنظیم نشده است. در زمان انتخاب‌شده فقط اعلان دریافت می‌کنی؛ شروع لمس همچنان باید با زدن دکمه شروع توسط خودت انجام شود.");
+        } else {
+            reminderStatus.setText("یادآور بعدی: " + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(new Date(at))
+                    + "\\nاین اعلان فقط برنامه را باز می‌کند؛ هیچ لمسی خودکار شروع نمی‌شود.");
+        }
     }
 
     private int parseInt(EditText input, String name) {
