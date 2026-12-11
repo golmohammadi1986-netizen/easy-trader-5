@@ -1,136 +1,393 @@
 package com.moneypilot.easyclicker;
 
 import android.accessibilityservice.AccessibilityService;
+import android.accessibilityservice.AccessibilityServiceInfo;
 import android.accessibilityservice.GestureDescription;
 import android.graphics.Color;
+import android.graphics.Point;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.Typeface;
-import android.os.Build;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
+import android.os.SystemClock;
 import android.view.Gravity;
-import android.view.WindowManager;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import java.util.List;
+
 public class TapAccessibilityService extends AccessibilityService {
+    private static volatile TapAccessibilityService instance;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private WindowManager windowManager;
-    private View floatingPanel;
+    private LinearLayout floatingPanel;
     private TextView statusText;
-    private int pointIndex = 0;
-    private long lastTapAt = 0;
+    private Button pauseButton;
+    private WindowManager.LayoutParams panelParams;
+    private boolean gestureInFlight = false;
+    private boolean destroyed = false;
+    private long activeRunToken = -1L;
+    private long lastDispatchElapsed = 0L;
+    private int activePointIndex = 0;
+    private int activeScreenWidth = 0;
+    private int activeScreenHeight = 0;
+    private List<TapPoint> activePoints;
 
     private final Runnable ticker = new Runnable() {
         @Override public void run() {
+            if (destroyed) return;
             try {
-                if (prefs().getBoolean("counting_down", false)) {
-                    long remaining = prefs().getLong("start_at", 0) - System.currentTimeMillis();
-                    if (remaining <= 0) {
-                        prefs().edit().putBoolean("counting_down", false).putBoolean("running", true).apply();
-                        updateStatus("در حال اجرا");
-                    } else {
-                        updateStatus("شروع تا " + ((remaining + 999) / 1000) + " ثانیه");
+                SharedState state = readState();
+                if (state.countingDown) {
+                    long remaining = state.startAtElapsed - SystemClock.elapsedRealtime();
+                    if (remaining > 0) {
+                        updatePanel("شروع تا " + ((remaining + 999) / 1000) + " ثانیه", false);
+                        handler.postDelayed(this, 100);
+                        return;
                     }
+                    beginRun(state.runToken);
+                    state = readState();
                 }
-                if (!prefs().getBoolean("running", false)) {
-                    if (!prefs().getBoolean("counting_down", false)) updateStatus("متوقف");
-                    handler.postDelayed(this, 150);
+                if (!state.running) {
+                    updatePanel(state.status, false);
+                    handler.postDelayed(this, 400);
                     return;
                 }
-
-                int interval = Math.max(100, prefs().getInt("interval", 250));
-                long wait = interval - (System.currentTimeMillis() - lastTapAt);
-                if (lastTapAt > 0 && wait > 0) {
-                    handler.postDelayed(this, Math.min(wait, 100));
+                if (state.paused) {
+                    updatePanel("مکث · " + state.done + " لمس", true);
+                    handler.postDelayed(this, 200);
                     return;
                 }
-
-                String[] points = prefs().getString("points", "540,1200").split(";");
-                String[] xy = points[pointIndex % points.length].trim().split(",");
-                float x = Float.parseFloat(xy[0].trim());
-                float y = Float.parseFloat(xy[1].trim());
-                Path path = new Path();
-                path.moveTo(x, y);
-                GestureDescription gesture = new GestureDescription.Builder()
-                    .addStroke(new GestureDescription.StrokeDescription(path, 0, 45)).build();
-                boolean accepted = dispatchGesture(gesture, null, null);
-                if (!accepted) { stopRun("اجرای لمس ناموفق"); return; }
-                lastTapAt = System.currentTimeMillis();
-                pointIndex++;
-                int done = prefs().getInt("done", 0) + 1;
-                int limit = prefs().getInt("limit", 20);
-                prefs().edit().putInt("done", done).apply();
-                updateStatus("لمس " + done + (limit > 0 ? " از " + limit : ""));
-                if (limit > 0 && done >= limit) { stopRun("تعداد لمس کامل شد"); return; }
+                PowerManager power = (PowerManager) getSystemService(POWER_SERVICE);
+                if (power != null && !power.isInteractive()) {
+                    stopRun("نمایشگر خاموش شد؛ اجرا متوقف شد");
+                    return;
+                }
+                if (gestureInFlight) return;
+                if (state.runToken != activeRunToken || activePoints == null) {
+                    beginRun(state.runToken);
+                    state = readState();
+                    if (!state.running) return;
+                }
+                int[] size = screenSize();
+                if (size[0] != activeScreenWidth || size[1] != activeScreenHeight) {
+                    stopRun("ابعاد یا جهت نمایشگر تغییر کرد؛ اجرا متوقف شد");
+                    return;
+                }
+                if (activePoints.isEmpty()) {
+                    stopRun("مختصات معتبر نیست");
+                    return;
+                }
+                long interval = Math.max(100, Math.min(60000, state.interval));
+                long elapsed = SystemClock.elapsedRealtime() - lastDispatchElapsed;
+                long wait = lastDispatchElapsed == 0L ? 0L : interval - elapsed;
+                if (wait > 0L) {
+                    handler.postDelayed(this, Math.min(wait, 100L));
+                    return;
+                }
+                TapPoint point = activePoints.get(activePointIndex % activePoints.size());
+                dispatchTap(point, state.runToken, interval);
             } catch (Exception e) {
-                stopRun("خطا؛ متوقف شد");
-                return;
+                stopRun("خطای اجرا؛ متوقف شد");
             }
-            handler.postDelayed(this, 40);
         }
     };
+
+    private static final class SharedState {
+        boolean running, countingDown, paused;
+        int interval, limit, done;
+        long startAtElapsed, runToken;
+        String status;
+    }
 
     private android.content.SharedPreferences prefs() {
         return getSharedPreferences("clicker_settings", MODE_PRIVATE);
     }
 
+    private SharedState readState() {
+        android.content.SharedPreferences p = prefs();
+        SharedState s = new SharedState();
+        s.running = p.getBoolean("running", false);
+        s.countingDown = p.getBoolean("counting_down", false);
+        s.paused = p.getBoolean("paused", false);
+        s.interval = p.getInt("interval", 250);
+        s.limit = p.getInt("limit", 20);
+        s.done = p.getInt("done", 0);
+        s.startAtElapsed = p.getLong("start_at_elapsed", 0L);
+        s.runToken = p.getLong("run_token", 0L);
+        s.status = p.getString("status_message", "متوقف");
+        return s;
+    }
+
+    private int[] screenSize() {
+        Point point = new Point();
+        if (windowManager != null && windowManager.getDefaultDisplay() != null) windowManager.getDefaultDisplay().getRealSize(point);
+        return new int[]{point.x, point.y};
+    }
+
+    private void beginRun(long token) {
+        int[] size = screenSize();
+        try {
+            activePoints = TapPoint.parse(prefs().getString("points", ""), size[0], size[1]);
+        } catch (Exception e) {
+            stopRun(e.getMessage() == null ? "مختصات نامعتبر است" : e.getMessage());
+            return;
+        }
+        activeRunToken = token;
+        activePointIndex = 0;
+        lastDispatchElapsed = 0L;
+        gestureInFlight = false;
+        activeScreenWidth = size[0];
+        activeScreenHeight = size[1];
+        prefs().edit().putBoolean("counting_down", false).putBoolean("running", true)
+                .putBoolean("paused", false).putString("status_message", "در حال اجرا").apply();
+        updatePanel("در حال اجرا", false);
+    }
+
+    private void dispatchTap(TapPoint point, long token, long interval) {
+        Path path = new Path();
+        path.moveTo(point.x, point.y);
+        GestureDescription gesture = new GestureDescription.Builder()
+                .addStroke(new GestureDescription.StrokeDescription(path, 0, 45)).build();
+        gestureInFlight = true;
+        lastDispatchElapsed = SystemClock.elapsedRealtime();
+
+        boolean accepted = dispatchGesture(gesture, new GestureResultCallback() {
+            @Override public void onCompleted(GestureDescription description) {
+                gestureInFlight = false;
+                SharedState current = readState();
+                if (!current.running || current.runToken != token || activeRunToken != token) return;
+                int done = current.done + 1;
+                prefs().edit().putInt("done", done)
+                        .putInt("point_index", (activePointIndex + 1) % activePoints.size())
+                        .putString("status_message", "در حال اجرا").apply();
+                activePointIndex = (activePointIndex + 1) % activePoints.size();
+                updatePanel("در حال اجرا · " + done + " لمس", current.paused);
+                if (current.limit > 0 && done >= current.limit) {
+                    stopRun("تعداد لمس کامل شد");
+                    return;
+                }
+                if (current.paused) handler.postDelayed(ticker, 200);
+                else {
+                    long spent = SystemClock.elapsedRealtime() - lastDispatchElapsed;
+                    handler.postDelayed(ticker, Math.max(0L, interval - spent));
+                }
+            }
+
+            @Override public void onCancelled(GestureDescription description) {
+                gestureInFlight = false;
+                SharedState current = readState();
+                if (current.running && current.runToken == token) stopRun("لمس توسط سیستم لغو شد؛ اجرا متوقف شد");
+            }
+        }, handler);
+
+        if (!accepted) {
+            gestureInFlight = false;
+            stopRun("سیستم لمس را نپذیرفت؛ اجرا متوقف شد");
+        }
+    }
+
     private void stopRun(String message) {
-        prefs().edit().putBoolean("running", false).putBoolean("counting_down", false).apply();
-        updateStatus(message);
+        prefs().edit().putBoolean("running", false).putBoolean("counting_down", false)
+                .putBoolean("paused", false).putString("status_message", message).apply();
+        activeRunToken = -1L;
+        handler.removeCallbacks(ticker);
+        updatePanel(message, false);
+        if (!destroyed) handler.postDelayed(ticker, 400);
     }
 
-    private void updateStatus(String value) {
-        if (statusText != null) statusText.post(() -> statusText.setText(value));
+    private void updatePanel(String value, boolean paused) {
+        if (statusText != null) statusText.setText(value);
+        if (pauseButton != null) pauseButton.setText(paused ? "ادامه" : "مکث");
     }
 
-    private void createFloatingPanel() {
-        if (floatingPanel != null || (Build.VERSION.SDK_INT >= 23 && !android.provider.Settings.canDrawOverlays(this))) return;
+    public static boolean isConnected() {
+        return instance != null && !instance.destroyed;
+    }
+
+    public static void notifySettingsChanged() {
+        TapAccessibilityService service = instance;
+        if (service != null && !service.destroyed) {
+            service.handler.removeCallbacks(service.ticker);
+            service.handler.post(service.ticker);
+            service.updatePanel(service.prefs().getString("status_message", "آماده"),
+                    service.prefs().getBoolean("paused", false));
+        }
+    }
+
+    public static void stopFromUi(String message) {
+        TapAccessibilityService service = instance;
+        if (service != null && !service.destroyed) service.stopRun(message);
+    }
+
+    public static boolean showPanelFromUi() {
+        TapAccessibilityService service = instance;
+        if (service == null || service.destroyed) return false;
+        service.ensureFloatingPanel();
+        return service.floatingPanel != null;
+    }
+
+    @Override protected void onServiceConnected() {
+        super.onServiceConnected();
+        destroyed = false;
+        instance = this;
         windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
+        SharedState previous = readState();
+        if (previous.running || previous.countingDown) {
+            prefs().edit().putBoolean("running", false).putBoolean("counting_down", false)
+                    .putBoolean("paused", false).putString("status_message", "اتصال مجدد سرویس؛ اجرای قبلی متوقف شد").apply();
+        }
+        AccessibilityServiceInfo info = getServiceInfo();
+        if (info != null) {
+            info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED;
+            info.feedbackType = AccessibilityServiceInfo.FEEDBACK_GENERIC;
+            info.notificationTimeout = 100;
+            info.flags = 0;
+            setServiceInfo(info);
+        }
+        ensureFloatingPanel();
+        handler.removeCallbacks(ticker);
+        handler.post(ticker);
+    }
+
+    @Override public void onAccessibilityEvent(AccessibilityEvent event) {
+        // Intentionally do not inspect window content or event text.
+    }
+
+    @Override public void onInterrupt() {
+        stopRun("سرویس توسط اندروید قطع شد");
+    }
+
+    @Override public void onDestroy() {
+        destroyed = true;
+        handler.removeCallbacks(ticker);
+        prefs().edit().putBoolean("running", false).putBoolean("counting_down", false)
+                .putBoolean("paused", false).putString("status_message", "سرویس غیرفعال شد").apply();
+        activeRunToken = -1L;
+        removeFloatingPanel();
+        if (instance == this) instance = null;
+        super.onDestroy();
+    }
+
+    private void ensureFloatingPanel() {
+        if (floatingPanel != null || windowManager == null) return;
         LinearLayout panel = new LinearLayout(this);
-        panel.setOrientation(LinearLayout.HORIZONTAL);
-        panel.setGravity(Gravity.CENTER_VERTICAL);
-        panel.setPadding(12, 4, 12, 4);
-        panel.setBackgroundColor(Color.rgb(25, 35, 50));
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        panel.setPadding(dp(10), dp(8), dp(10), dp(8));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(Color.rgb(22, 39, 37));
+        bg.setCornerRadius(dp(14));
+        bg.setStroke(dp(1), Color.rgb(61, 100, 92));
+        panel.setBackground(bg);
+
+        TextView dragHandle = new TextView(this);
+        dragHandle.setText("⠿  کلیک‌یار · برای جابه‌جایی بکش");
+        dragHandle.setTextColor(Color.WHITE);
+        dragHandle.setTextSize(12);
+        dragHandle.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        dragHandle.setPadding(dp(6), dp(4), dp(6), dp(6));
+        panel.addView(dragHandle, new LinearLayout.LayoutParams(dp(250), -2));
 
         statusText = new TextView(this);
-        statusText.setText("آماده");
-        statusText.setTextColor(Color.WHITE);
+        statusText.setTextColor(Color.rgb(220, 239, 233));
         statusText.setTextSize(12);
-        statusText.setTypeface(null, Typeface.BOLD);
-        panel.addView(statusText, new LinearLayout.LayoutParams(0, -2, 1));
+        statusText.setPadding(dp(6), dp(4), dp(6), dp(8));
+        panel.addView(statusText, new LinearLayout.LayoutParams(dp(250), -2));
 
-        Button stop = new Button(this);
-        stop.setText("توقف");
-        stop.setTextSize(12);
-        stop.setOnClickListener(v -> stopRun("متوقف توسط کاربر"));
-        panel.addView(stop, new LinearLayout.LayoutParams(-2, -2));
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
 
-        Button close = new Button(this);
-        close.setText("×");
-        close.setTextSize(14);
+        pauseButton = panelButton("مکث", Color.rgb(72, 111, 124));
+        pauseButton.setOnClickListener(v -> {
+            SharedState s = readState();
+            if (!s.running) return;
+            boolean paused = !s.paused;
+            prefs().edit().putBoolean("paused", paused)
+                    .putString("status_message", paused ? "مکث شد" : "در حال اجرا").apply();
+            notifySettingsChanged();
+        });
+        row.addView(pauseButton, new LinearLayout.LayoutParams(0, dp(42), 1));
+
+        Button stop = panelButton("توقف", Color.rgb(184, 55, 60));
+        stop.setOnClickListener(v -> stopRun("توقف اضطراری توسط کاربر"));
+        LinearLayout.LayoutParams stopParams = new LinearLayout.LayoutParams(0, dp(42), 1);
+        stopParams.leftMargin = dp(5);
+        stopParams.rightMargin = dp(5);
+        row.addView(stop, stopParams);
+
+        Button close = panelButton("×", Color.rgb(65, 77, 75));
         close.setOnClickListener(v -> removeFloatingPanel());
-        panel.addView(close, new LinearLayout.LayoutParams(-2, -2));
+        row.addView(close, new LinearLayout.LayoutParams(dp(42), dp(42)));
+        panel.addView(row, new LinearLayout.LayoutParams(-1, -2));
 
-        int type = Build.VERSION.SDK_INT >= 26
-            ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-            : WindowManager.LayoutParams.TYPE_PHONE;
-        WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            type,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            PixelFormat.TRANSLUCENT);
-        lp.gravity = Gravity.TOP | Gravity.END;
-        lp.x = 12; lp.y = 140;
+        panelParams = new WindowManager.LayoutParams(
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT);
+        panelParams.gravity = Gravity.TOP | Gravity.END;
+        panelParams.x = dp(12);
+        panelParams.y = dp(150);
+
+        dragHandle.setOnTouchListener(new View.OnTouchListener() {
+            private float downX, downY;
+            private int startX, startY;
+            @Override public boolean onTouch(View v, MotionEvent event) {
+                if (panelParams == null || floatingPanel == null) return false;
+                switch (event.getAction()) {
+                    case MotionEvent.ACTION_DOWN:
+                        downX = event.getRawX(); downY = event.getRawY();
+                        startX = panelParams.x; startY = panelParams.y;
+                        return true;
+                    case MotionEvent.ACTION_MOVE:
+                        panelParams.x = Math.max(0, startX - (int) (event.getRawX() - downX));
+                        panelParams.y = Math.max(0, startY + (int) (event.getRawY() - downY));
+                        try { windowManager.updateViewLayout(floatingPanel, panelParams); } catch (Exception ignored) { }
+                        return true;
+                    case MotionEvent.ACTION_UP:
+                    case MotionEvent.ACTION_CANCEL:
+                        return true;
+                }
+                return false;
+            }
+        });
+
         try {
-            windowManager.addView(panel, lp);
+            windowManager.addView(panel, panelParams);
             floatingPanel = panel;
-        } catch (Exception ignored) { }
+            updatePanel(prefs().getString("status_message", "آماده"), prefs().getBoolean("paused", false));
+        } catch (Exception e) {
+            floatingPanel = null;
+            statusText = null;
+            pauseButton = null;
+            panelParams = null;
+        }
+    }
+
+    private Button panelButton(String text, int color) {
+        Button button = new Button(this);
+        button.setText(text);
+        button.setTextSize(12);
+        button.setAllCaps(false);
+        button.setTextColor(Color.WHITE);
+        button.setMinHeight(dp(40));
+        button.setPadding(dp(4), 0, dp(4), 0);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(color);
+        bg.setCornerRadius(dp(9));
+        button.setBackground(bg);
+        return button;
     }
 
     private void removeFloatingPanel() {
@@ -139,24 +396,11 @@ public class TapAccessibilityService extends AccessibilityService {
         }
         floatingPanel = null;
         statusText = null;
+        pauseButton = null;
+        panelParams = null;
     }
 
-    @Override protected void onServiceConnected() {
-        super.onServiceConnected();
-        createFloatingPanel();
-        handler.post(ticker);
-    }
-
-    @Override public void onAccessibilityEvent(AccessibilityEvent event) { }
-
-    @Override public void onInterrupt() {
-        stopRun("سرویس قطع شد");
-    }
-
-    @Override public void onDestroy() {
-        handler.removeCallbacks(ticker);
-        stopRun("سرویس غیرفعال شد");
-        removeFloatingPanel();
-        super.onDestroy();
+    private int dp(int value) {
+        return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
     }
 }

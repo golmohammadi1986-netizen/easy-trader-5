@@ -1,27 +1,28 @@
-# EasyTrader Clicker — Android
+# کلیک‌یار (ClickYar) — Android 2.0.0
 
-A general-purpose Android accessibility clicker with multi-point tapping, a configurable interval, a tap limit, a start countdown, and a floating Stop panel.
+A Persian, offline-first, general-purpose Android tap utility for user-defined touch coordinates.
 
-## What it does
-- User-defined screen coordinates (`x,y`); use semicolons to cycle through multiple points.
-- Configurable interval (100–60,000 ms), tap limit (0 = unlimited), and start countdown (0–60 seconds).
-- Floating status and emergency Stop control while another app is open.
-- No account login, password, OTP, broker API, or network access.
+## Features
+- Persian RTL interface.
+- One to twenty user-defined points, entered as x,y pairs separated by semicolons or new lines.
+- Persian and Arabic-Indic numerals are accepted.
+- Coordinates are validated against the current physical display bounds before starting.
+- Interval: 100–60,000 ms.
+- Tap limit: 1–10,000; zero means unlimited and requires a separate confirmation.
+- 0–60 second countdown.
+- Draggable accessibility overlay with Pause, Stop and Close.
+- Gesture completion callback: only completed gestures increment the counter; a cancelled or rejected gesture stops the run.
+- A display-off or orientation/size change stops the run.
+- Settings are stored locally. An old run never resumes after app/service reconnection.
+- No INTERNET permission, accounts, analytics, ads, remote code, screen-content reading or data upload.
 
-## Important limits
-This app is a generic touch-automation utility. It does **not** place securities orders, automate order submission, send orders before the exchange/broker's permitted time, bypass queue rules, or evade rate limits. Use automated taps only where the target app and applicable rules permit them. Always test coordinates in a harmless app first.
+## Privacy and permission design
+The app uses an Android AccessibilityService only to dispatch the exact screen coordinates the user enters. Its metadata declares canPerformGestures=true and canRetrieveWindowContent=false. The event handler intentionally does not inspect event text or window contents. The app displays a separate in-app disclosure and requires an affirmative consent tap before enabling the service flow.
 
-## Build
-GitHub Actions is configured to build a debug APK on pushes to `main`. Open the repository's **Actions** tab, open the latest **Build Android APK** run, and download the `EasyTraderClicker-debug-apk` artifact when the run succeeds.
+The service is not marked isAccessibilityTool=true: this is a general-purpose automation utility, not a tool whose primary purpose is assisting people with disabilities. Do not submit it to Google Play without completing the current Accessibility API declaration and policy review. Direct APK installation is separate from Play Store approval.
 
-## Install and setup
-1. Install the APK on Android 7.0 or later.
-2. Open the app and enable its Accessibility service in Android Accessibility settings.
-3. Grant **Display over other apps** permission for the floating Stop panel.
-4. If you grant overlay permission after enabling Accessibility, turn the service off and on once so the panel can initialize.
-5. Enter coordinates in physical screen pixels. Example: `500,1200;800,1200`.
-6. Set interval, tap limit, and countdown; press **Start**.
-7. Switch to the target app. Use the floating **Stop** button or reopen EasyTrader Clicker and press **Emergency Stop**.
+## Safety limits
+This is a generic touch utility. It does not log in to other apps, read passwords or OTPs, submit financial transactions, schedule actions before a permitted session, jump queues, or bypass a target app's limits. Use only where automation is expressly allowed. Always test on a harmless screen first.
 
-## Project
-Native Java Android app. Package: `com.moneypilot.easyclicker`.
+## Build and verification
+GitHub Actions runs unit tests, Android lint, and an Android 16 (API 36) debug build. The APK is uploaded only if all steps succeed.

@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">EasyTrader Clicker</string>
-    <string name="accessibility_description">Runs user-started, repeated screen tap gestures at coordinates entered by the user.</string>
+    <string name="app_name">کلیک‌یار</string>
+    <string name="accessibility_service_name">سرویس لمس کلیک‌یار</string>
+    <string name="accessibility_description">اجرای لمس در نقاطی که کاربر خودش مشخص می‌کند؛ بدون خواندن محتوای صفحه.</string>
+    <string name="accessibility_summary">لمس‌های دستی و از پیش تعریف‌شده توسط کاربر</string>
 </resources>
