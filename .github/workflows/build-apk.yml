@@ -42,6 +42,28 @@ jobs:
           test -s app/build/outputs/apk/debug/app-debug.apk
           sha256sum app/build/outputs/apk/debug/app-debug.apk
 
+      - name: Verify package, SDK, accessibility capability and APK signature
+        run: |
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
+          APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          "$AAPT" dump badging "$APK" > /tmp/apk-badging.txt
+          grep -q "package: name='com.moneypilot.easyclicker' versionCode='2' versionName='2.0.0'" /tmp/apk-badging.txt
+          grep -q "sdkVersion:'24'" /tmp/apk-badging.txt
+          grep -q "targetSdkVersion:'36'" /tmp/apk-badging.txt
+          "$AAPT" dump xmltree "$APK" AndroidManifest.xml > /tmp/apk-manifest.txt
+          grep -q "TapAccessibilityService" /tmp/apk-manifest.txt
+          grep -q "BIND_ACCESSIBILITY_SERVICE" /tmp/apk-manifest.txt
+          "$AAPT" dump xmltree "$APK" res/xml/accessibility_service_config.xml > /tmp/accessibility-config.txt
+          grep -q "canPerformGestures" /tmp/accessibility-config.txt
+          grep -q "canRetrieveWindowContent" /tmp/accessibility-config.txt
+          if "$AAPT" dump permissions "$APK" | grep -Eq "android.permission.(INTERNET|SYSTEM_ALERT_WINDOW)"; then
+            echo "Unexpected network or overlay permission found"
+            exit 1
+          fi
+          "$APKSIGNER" verify --verbose "$APK"
+          unzip -t "$APK"
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
