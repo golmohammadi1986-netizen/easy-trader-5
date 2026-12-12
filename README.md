@@ -1,4 +1,4 @@
-# کلیک‌یار (ClickYar) — Android 2.1.0
+# کلیک‌یار (ClickYar) — Android 2.2.0
 
 A Persian, offline-first, general-purpose Android tap utility for user-defined touch coordinates.
 
