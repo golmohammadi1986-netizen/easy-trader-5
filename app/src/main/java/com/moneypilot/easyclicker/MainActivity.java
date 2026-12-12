@@ -49,7 +49,9 @@ public class MainActivity extends Activity {
     private final Handler uiHandler = new Handler(Looper.getMainLooper());
 
     private SharedPreferences prefs;
-    private EditText pointsInput, intervalInput, limitInput, countdownInput;
+    private EditText intervalInput, limitInput, countdownInput;
+    private TextView pointStatus;
+    private Button choosePointButton;
     private TextView serviceStatus, runStatus, screenStatus;
     private Button acceptButton, startButton, enableButton, pauseButton, reminderButton;
     private TextView reminderStatus;
@@ -65,6 +67,10 @@ public class MainActivity extends Activity {
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        if (!prefs.contains("points")) {
+            int[] initialSize = screenSize();
+            prefs.edit().putString("points", (initialSize[0] / 2) + "," + (initialSize[1] / 2)).apply();
+        }
         consentAccepted = prefs.getBoolean("consent_accepted", false);
         // Never resume an old run after a process restart.
         if (prefs.getBoolean("running", false) || prefs.getBoolean("counting_down", false)) {
@@ -78,10 +84,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
-        if (pointsInput != null && !prefs.getBoolean("running", false)
-                && !prefs.getBoolean("counting_down", false)) {
-            pointsInput.setText(prefs.getString("points", pointsInput.getText().toString()));
-        }
+        if (pointStatus != null) updatePointStatus();
         refreshStatus();
         uiHandler.removeCallbacks(refreshRunnable);
         uiHandler.post(refreshRunnable);
@@ -160,30 +163,23 @@ public class MainActivity extends Activity {
 
         LinearLayout settingsCard = card();
         addSectionTitle(settingsCard, "تنظیمات لمس");
-        settingsCard.addView(label("مختصات نقاط (پیکسل واقعی نمایشگر)"), matchWrap());
-        pointsInput = new EditText(this);
-        pointsInput.setTextSize(16);
-        pointsInput.setTextColor(INK);
-        pointsInput.setHint("مثال: 540,1200\n800,1200");
-        pointsInput.setSingleLine(false);
-        pointsInput.setMinLines(2);
-        pointsInput.setMaxLines(4);
-        pointsInput.setGravity(Gravity.TOP | Gravity.LEFT);
-        pointsInput.setTextDirection(View.TEXT_DIRECTION_LTR);
-        pointsInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        pointsInput.setPadding(dp(12), dp(10), dp(12), dp(10));
-        pointsInput.setBackground(tintBox());
-        String savedPoints = prefs.getString("points", null);
-        if (savedPoints == null) {
-            int[] size = screenSize();
-            savedPoints = Math.max(0, size[0] / 2) + "," + Math.max(0, size[1] / 2);
-        }
-        pointsInput.setText(savedPoints);
-        LinearLayout.LayoutParams fieldParams = matchWrap();
-        fieldParams.topMargin = dp(6);
-        settingsCard.addView(pointsInput, fieldParams);
+        pointStatus = body("محل لمس هنوز انتخاب نشده است.");
+        settingsCard.addView(pointStatus, matchWrap());
+        choosePointButton = button("✥ انتخاب محل لمس با نشانگر", TEAL);
+        choosePointButton.setOnClickListener(v -> {
+            if (!consentAccepted || !isAccessibilityServiceEnabled()) {
+                toast("ابتدا سرویس دسترس‌پذیری را فعال کن.");
+            } else if (!TapAccessibilityService.showTargetMarkerFromUi()) {
+                toast("سرویس آماده نیست یا اجرا فعال است؛ ابتدا اجرا را متوقف کن.");
+            } else {
+                toast("نشانگر را روی محل دلخواه بکش و رها کن.");
+            }
+        });
+        LinearLayout.LayoutParams choosePointParams = matchWrap();
+        choosePointParams.topMargin = dp(8);
+        settingsCard.addView(choosePointButton, choosePointParams);
 
-        intervalInput = numberField(settingsCard, "فاصله بین لمس‌ها (۱۰۰ تا ۶۰۰۰۰ میلی‌ثانیه)", String.valueOf(prefs.getInt("interval", 250)));
+        intervalInput = numberField(settingsCard, "فاصله بین لمس‌ها (۱ تا ۶۰۰۰ میلی‌ثانیه)", String.valueOf(prefs.getInt("interval", 250)));
         limitInput = numberField(settingsCard, "تعداد لمس (۰ = بدون محدودیت)", String.valueOf(prefs.getInt("limit", 20)));
         countdownInput = numberField(settingsCard, "شمارش معکوس شروع (۰ تا ۶۰ ثانیه)", String.valueOf(prefs.getInt("countdown", 3)));
 
@@ -391,6 +387,18 @@ public class MainActivity extends Activity {
         return new int[]{point.x, point.y};
     }
 
+    private void updatePointStatus() {
+        if (pointStatus == null || prefs == null) return;
+        int[] size = screenSize();
+        try {
+            List<TapPoint> selected = TapPoint.parse(prefs.getString("points", ""), size[0], size[1]);
+            TapPoint p = selected.get(0);
+            pointStatus.setText("محل لمس انتخاب‌شده: " + p.x + "، " + p.y);
+        } catch (Exception e) {
+            pointStatus.setText("محل لمس انتخاب نشده؛ دکمه انتخاب محل لمس را بزن.");
+        }
+    }
+
     private void applyConsentState() {
         acceptButton.setEnabled(!consentAccepted);
         acceptButton.setAlpha(consentAccepted ? 0.55f : 1f);
@@ -398,7 +406,7 @@ public class MainActivity extends Activity {
         enableButton.setEnabled(enabled);
         startButton.setEnabled(enabled);
         pauseButton.setEnabled(enabled);
-        pointsInput.setEnabled(enabled);
+        if (choosePointButton != null) choosePointButton.setEnabled(enabled);
         intervalInput.setEnabled(enabled);
         limitInput.setEnabled(enabled);
         countdownInput.setEnabled(enabled);
@@ -449,11 +457,11 @@ public class MainActivity extends Activity {
         final List<TapPoint> points;
         final int interval, limit, countdown;
         try {
-            points = TapPoint.parse(pointsInput.getText().toString(), size[0], size[1]);
+            points = TapPoint.parse(prefs.getString("points", ""), size[0], size[1]);
             interval = parseInt(intervalInput, "فاصله");
             limit = parseInt(limitInput, "تعداد");
             countdown = parseInt(countdownInput, "شمارش معکوس");
-            if (interval < 100 || interval > 60000) throw new IllegalArgumentException("فاصله باید بین ۱۰۰ تا ۶۰۰۰۰ میلی‌ثانیه باشد.");
+            if (interval < 1 || interval > 6000) throw new IllegalArgumentException("فاصله باید بین ۱ تا ۶۰۰۰ میلی‌ثانیه باشد.");
             if (limit < 0 || limit > 10000) throw new IllegalArgumentException("تعداد باید بین صفر تا ۱۰۰۰۰ باشد.");
             if (countdown < 0 || countdown > 60) throw new IllegalArgumentException("شمارش معکوس باید بین صفر تا ۶۰ ثانیه باشد.");
         } catch (Exception e) {
@@ -463,8 +471,7 @@ public class MainActivity extends Activity {
 
         Runnable begin = () -> {
             long token = prefs.getLong("run_token", 0L) + 1L;
-            prefs.edit().putString("points", pointsInput.getText().toString().trim())
-                    .putInt("interval", interval).putInt("limit", limit).putInt("countdown", countdown)
+            prefs.edit().putInt("interval", interval).putInt("limit", limit).putInt("countdown", countdown)
                     .putInt("done", 0).putInt("point_index", 0).putLong("run_token", token)
                     .putLong("start_at_elapsed", SystemClock.elapsedRealtime() + countdown * 1000L)
                     .putBoolean("running", false).putBoolean("counting_down", true).putBoolean("paused", false)
@@ -559,15 +566,14 @@ public class MainActivity extends Activity {
         }
         int[] size = screenSize();
         try {
-            TapPoint.parse(pointsInput.getText().toString(), size[0], size[1]);
+            TapPoint.parse(prefs.getString("points", ""), size[0], size[1]);
             int interval = parseInt(intervalInput, "فاصله");
             int limit = parseInt(limitInput, "تعداد");
             int countdown = parseInt(countdownInput, "شمارش معکوس");
-            if (interval < 100 || interval > 60000 || limit < 0 || limit > 10000 || countdown < 0 || countdown > 60) {
+            if (interval < 1 || interval > 6000 || limit < 0 || limit > 10000 || countdown < 0 || countdown > 60) {
                 throw new IllegalArgumentException("مقادیر خارج از محدوده مجاز هستند.");
             }
-            prefs.edit().putString("points", pointsInput.getText().toString().trim())
-                    .putInt("interval", interval).putInt("limit", limit).putInt("countdown", countdown).apply();
+            prefs.edit().putInt("interval", interval).putInt("limit", limit).putInt("countdown", countdown).apply();
             toast("تنظیمات ذخیره شد.");
         } catch (Exception e) {
             toast(e.getMessage() == null ? "تنظیمات معتبر نیست." : e.getMessage());
@@ -607,7 +613,7 @@ public class MainActivity extends Activity {
         if (startButton != null) startButton.setEnabled(consentAccepted && enabled && connected && !active);
         if (enableButton != null) enableButton.setEnabled(consentAccepted);
         if (pauseButton != null) pauseButton.setEnabled(consentAccepted && prefs.getBoolean("running", false));
-        if (pointsInput != null) pointsInput.setEnabled(consentAccepted && !active);
+        if (choosePointButton != null) choosePointButton.setEnabled(consentAccepted && !active);
         if (intervalInput != null) intervalInput.setEnabled(consentAccepted && !active);
         if (limitInput != null) limitInput.setEnabled(consentAccepted && !active);
         if (countdownInput != null) countdownInput.setEnabled(consentAccepted && !active);
