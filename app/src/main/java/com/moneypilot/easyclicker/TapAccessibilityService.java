@@ -25,6 +25,7 @@ import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
 import android.widget.Button;
 import android.widget.LinearLayout;
+import android.widget.SeekBar;
 import android.widget.TextView;
 
 import java.util.List;
@@ -36,6 +37,9 @@ public class TapAccessibilityService extends AccessibilityService {
     private LinearLayout floatingPanel;
     private TextView statusText;
     private Button pauseButton;
+    private Button startButton;
+    private TextView markerSizeLabel;
+    private SeekBar markerSizeSeek;
     private WindowManager.LayoutParams panelParams;
     private View targetMarker;
     private WindowManager.LayoutParams markerParams;
@@ -221,6 +225,8 @@ public class TapAccessibilityService extends AccessibilityService {
     private void updatePanel(String value, boolean paused) {
         if (statusText != null) statusText.setText(value);
         if (pauseButton != null) pauseButton.setText(paused ? "ادامه" : "مکث");
+        if (startButton != null) startButton.setEnabled(!prefs().getBoolean("running", false) && !prefs().getBoolean("counting_down", false));
+        if (pauseButton != null) pauseButton.setEnabled(prefs().getBoolean("running", false));
     }
 
     public static boolean isConnected() {
@@ -342,6 +348,10 @@ public class TapAccessibilityService extends AccessibilityService {
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
 
+        startButton = panelButton("شروع", Color.rgb(19, 145, 88));
+        startButton.setOnClickListener(v -> startManualFromPanel());
+        row.addView(startButton, new LinearLayout.LayoutParams(0, dp(42), 1));
+
         pauseButton = panelButton("مکث", Color.rgb(72, 111, 124));
         pauseButton.setOnClickListener(v -> {
             SharedState s = readState();
@@ -370,6 +380,30 @@ public class TapAccessibilityService extends AccessibilityService {
         LinearLayout.LayoutParams markerButtonParams = new LinearLayout.LayoutParams(-1, dp(42));
         markerButtonParams.topMargin = dp(6);
         panel.addView(markerButton, markerButtonParams);
+
+        markerSizeLabel = new TextView(this);
+        markerSizeLabel.setTextColor(Color.rgb(220, 239, 233));
+        markerSizeLabel.setTextSize(11);
+        markerSizeLabel.setPadding(dp(4), dp(8), dp(4), 0);
+        markerSizeSeek = new SeekBar(this);
+        markerSizeSeek.setMax(64);
+        int savedMarkerSize = Math.max(30, Math.min(94, prefs().getInt("marker_size_dp", 58)));
+        markerSizeSeek.setProgress(savedMarkerSize - 30);
+        updateMarkerSizeLabel(savedMarkerSize);
+        markerSizeSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                int value = 30 + progress;
+                updateMarkerSizeLabel(value);
+                if (fromUser) {
+                    prefs().edit().putInt("marker_size_dp", value).apply();
+                    resizeVisibleMarker(value);
+                }
+            }
+            @Override public void onStartTrackingTouch(SeekBar seekBar) { }
+            @Override public void onStopTrackingTouch(SeekBar seekBar) { }
+        });
+        panel.addView(markerSizeLabel, new LinearLayout.LayoutParams(-1, -2));
+        panel.addView(markerSizeSeek, new LinearLayout.LayoutParams(-1, dp(36)));
 
         panelParams = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.WRAP_CONTENT,
@@ -446,7 +480,8 @@ public class TapAccessibilityService extends AccessibilityService {
         marker.setBackground(markerBg);
         marker.setElevation(dp(8));
         marker.setContentDescription("نشانگر محل لمس؛ برای جابه‌جایی بکش و رها کن");
-        int diameter = dp(58);
+        int markerSize = Math.max(30, Math.min(94, prefs().getInt("marker_size_dp", 58)));
+        int diameter = dp(markerSize);
         markerParams = new WindowManager.LayoutParams(diameter, diameter,
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
@@ -499,6 +534,52 @@ public class TapAccessibilityService extends AccessibilityService {
         }
     }
 
+    private void updateMarkerSizeLabel(int value) {
+        if (markerSizeLabel != null) markerSizeLabel.setText("اندازه نشانگر: " + value + " dp");
+    }
+
+    private void resizeVisibleMarker(int value) {
+        if (targetMarker == null || markerParams == null || windowManager == null) return;
+        int oldSize = markerParams.width;
+        int newSize = dp(value);
+        int centerX = markerParams.x + oldSize / 2;
+        int centerY = markerParams.y + oldSize / 2;
+        markerParams.width = newSize;
+        markerParams.height = newSize;
+        markerParams.x = Math.max(0, Math.min(screenSize()[0] - newSize, centerX - newSize / 2));
+        markerParams.y = Math.max(0, Math.min(screenSize()[1] - newSize, centerY - newSize / 2));
+        try { windowManager.updateViewLayout(targetMarker, markerParams); } catch (Exception ignored) { }
+    }
+
+    private void startManualFromPanel() {
+        SharedState current = readState();
+        if (current.running || current.countingDown) {
+            updatePanel("اجرا از قبل فعال است", current.paused);
+            return;
+        }
+        int[] size = screenSize();
+        try {
+            List<TapPoint> points = TapPoint.parse(prefs().getString("points", ""), size[0], size[1]);
+            if (points.isEmpty()) throw new IllegalArgumentException("ابتدا محل لمس را تعیین کن");
+        } catch (Exception e) {
+            updatePanel(e.getMessage() == null ? "محل لمس معتبر نیست" : e.getMessage(), false);
+            return;
+        }
+        int interval = Math.max(1, Math.min(6000, prefs().getInt("interval", 250)));
+        int limit = prefs().getInt("limit", 20);
+        if (limit <= 0) {
+            updatePanel("برای شروع از پنل، تعداد لمس محدود و بیشتر از صفر تنظیم کن", false);
+            return;
+        }
+        long token = prefs().getLong("run_token", 0L) + 1L;
+        prefs().edit().putInt("interval", interval).putInt("done", 0).putInt("point_index", 0)
+                .putLong("run_token", token).putLong("start_at_elapsed", 0L)
+                .putBoolean("running", true).putBoolean("counting_down", false)
+                .putBoolean("paused", false).putString("status_message", "در حال اجرا").apply();
+        updatePanel("در حال اجرا", false);
+        notifySettingsChanged();
+    }
+
     private void removeTargetMarker() {
         if (targetMarker != null && windowManager != null) {
             try { windowManager.removeView(targetMarker); } catch (Exception ignored) { }
@@ -530,6 +611,9 @@ public class TapAccessibilityService extends AccessibilityService {
         statusText = null;
         pauseButton = null;
         markerButton = null;
+        startButton = null;
+        markerSizeLabel = null;
+        markerSizeSeek = null;
         panelParams = null;
     }
 
