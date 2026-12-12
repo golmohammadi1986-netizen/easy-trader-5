@@ -100,7 +100,7 @@ public class TapAccessibilityService extends AccessibilityService {
                     stopRun("مختصات معتبر نیست");
                     return;
                 }
-                long interval = Math.max(100, Math.min(60000, state.interval));
+                long interval = Math.max(1, Math.min(6000, state.interval));
                 long elapsed = SystemClock.elapsedRealtime() - lastDispatchElapsed;
                 long wait = lastDispatchElapsed == 0L ? 0L : interval - elapsed;
                 if (wait > 0L) {
@@ -240,6 +240,16 @@ public class TapAccessibilityService extends AccessibilityService {
     public static void stopFromUi(String message) {
         TapAccessibilityService service = instance;
         if (service != null && !service.destroyed) service.stopRun(message);
+    }
+
+    public static boolean showTargetMarkerFromUi() {
+        TapAccessibilityService service = instance;
+        if (service == null || service.destroyed
+                || service.prefs().getBoolean("running", false)
+                || service.prefs().getBoolean("counting_down", false)) return false;
+        service.ensureFloatingPanel();
+        service.toggleTargetMarker();
+        return service.targetMarker != null;
     }
 
     public static boolean showPanelFromUi() {
