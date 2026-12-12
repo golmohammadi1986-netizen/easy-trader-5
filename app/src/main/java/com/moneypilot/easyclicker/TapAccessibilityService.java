@@ -37,6 +37,9 @@ public class TapAccessibilityService extends AccessibilityService {
     private TextView statusText;
     private Button pauseButton;
     private WindowManager.LayoutParams panelParams;
+    private View targetMarker;
+    private WindowManager.LayoutParams markerParams;
+    private TextView markerButton;
     private boolean gestureInFlight = false;
     private boolean destroyed = false;
     private boolean screenOffReceiverRegistered = false;
@@ -293,6 +296,7 @@ public class TapAccessibilityService extends AccessibilityService {
         prefs().edit().putBoolean("running", false).putBoolean("counting_down", false)
                 .putBoolean("paused", false).putString("status_message", "سرویس غیرفعال شد").apply();
         activeRunToken = -1L;
+        removeTargetMarker();
         removeFloatingPanel();
         if (instance == this) instance = null;
         super.onDestroy();
@@ -351,6 +355,12 @@ public class TapAccessibilityService extends AccessibilityService {
         row.addView(close, new LinearLayout.LayoutParams(dp(42), dp(42)));
         panel.addView(row, new LinearLayout.LayoutParams(-1, -2));
 
+        markerButton = panelButton("✥  تعیین محل لمس", Color.rgb(8, 126, 114));
+        markerButton.setOnClickListener(v -> toggleTargetMarker());
+        LinearLayout.LayoutParams markerButtonParams = new LinearLayout.LayoutParams(-1, dp(42));
+        markerButtonParams.topMargin = dp(6);
+        panel.addView(markerButton, markerButtonParams);
+
         panelParams = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.WRAP_CONTENT,
@@ -396,6 +406,97 @@ public class TapAccessibilityService extends AccessibilityService {
         }
     }
 
+    private void toggleTargetMarker() {
+        if (targetMarker != null) {
+            removeTargetMarker();
+            return;
+        }
+        if (prefs().getBoolean("running", false) || prefs().getBoolean("counting_down", false)) {
+            updatePanel("برای جابه‌جایی نشانگر ابتدا اجرا را متوقف کن", prefs().getBoolean("paused", false));
+            return;
+        }
+        int[] size = screenSize();
+        List<TapPoint> points;
+        try {
+            points = TapPoint.parse(prefs().getString("points", ""), size[0], size[1]);
+        } catch (Exception e) {
+            points = java.util.Collections.singletonList(new TapPoint(size[0] / 2, size[1] / 2));
+        }
+        TapPoint current = points.get(0);
+        TextView marker = new TextView(this);
+        marker.setText("✥");
+        marker.setTextColor(Color.WHITE);
+        marker.setTextSize(28);
+        marker.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        marker.setGravity(Gravity.CENTER);
+        GradientDrawable markerBg = new GradientDrawable();
+        markerBg.setShape(GradientDrawable.OVAL);
+        markerBg.setColor(Color.rgb(8, 126, 114));
+        markerBg.setStroke(dp(3), Color.WHITE);
+        marker.setBackground(markerBg);
+        marker.setElevation(dp(8));
+        marker.setContentDescription("نشانگر محل لمس؛ برای جابه‌جایی بکش و رها کن");
+        int diameter = dp(58);
+        markerParams = new WindowManager.LayoutParams(diameter, diameter,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT);
+        markerParams.gravity = Gravity.TOP | Gravity.LEFT;
+        markerParams.x = Math.max(0, Math.min(size[0] - diameter, current.x - diameter / 2));
+        markerParams.y = Math.max(0, Math.min(size[1] - diameter, current.y - diameter / 2));
+        marker.setOnTouchListener(new View.OnTouchListener() {
+            private float downX, downY;
+            private int startX, startY;
+            @Override public boolean onTouch(View v, MotionEvent event) {
+                if (markerParams == null || targetMarker == null) return false;
+                switch (event.getAction()) {
+                    case MotionEvent.ACTION_DOWN:
+                        downX = event.getRawX();
+                        downY = event.getRawY();
+                        startX = markerParams.x;
+                        startY = markerParams.y;
+                        return true;
+                    case MotionEvent.ACTION_MOVE:
+                        markerParams.x = Math.max(0, Math.min(size[0] - diameter,
+                                startX + (int) (event.getRawX() - downX)));
+                        markerParams.y = Math.max(0, Math.min(size[1] - diameter,
+                                startY + (int) (event.getRawY() - downY)));
+                        try { windowManager.updateViewLayout(targetMarker, markerParams); }
+                        catch (Exception ignored) { }
+                        return true;
+                    case MotionEvent.ACTION_UP:
+                        int x = Math.max(0, Math.min(size[0] - 1, markerParams.x + diameter / 2));
+                        int y = Math.max(0, Math.min(size[1] - 1, markerParams.y + diameter / 2));
+                        prefs().edit().putString("points", x + "," + y).apply();
+                        removeTargetMarker();
+                        updatePanel("محل لمس ذخیره شد: " + x + "," + y, false);
+                        return true;
+                    case MotionEvent.ACTION_CANCEL:
+                        removeTargetMarker();
+                        return true;
+                }
+                return false;
+            }
+        });
+        try {
+            windowManager.addView(marker, markerParams);
+            targetMarker = marker;
+            updatePanel("نشانگر را روی محل دلخواه بکش و رها کن", false);
+        } catch (Exception e) {
+            targetMarker = null;
+            markerParams = null;
+            updatePanel("نمایش نشانگر ممکن نشد؛ سرویس را بررسی کن", false);
+        }
+    }
+
+    private void removeTargetMarker() {
+        if (targetMarker != null && windowManager != null) {
+            try { windowManager.removeView(targetMarker); } catch (Exception ignored) { }
+        }
+        targetMarker = null;
+        markerParams = null;
+    }
+
     private Button panelButton(String text, int color) {
         Button button = new Button(this);
         button.setText(text);
@@ -418,6 +519,7 @@ public class TapAccessibilityService extends AccessibilityService {
         floatingPanel = null;
         statusText = null;
         pauseButton = null;
+        markerButton = null;
         panelParams = null;
     }
 
