@@ -388,30 +388,6 @@ public class TapAccessibilityService extends AccessibilityService {
         markerButtonParams.topMargin = dp(6);
         panel.addView(markerButton, markerButtonParams);
 
-        markerSizeLabel = new TextView(this);
-        markerSizeLabel.setTextColor(Color.rgb(220, 239, 233));
-        markerSizeLabel.setTextSize(11);
-        markerSizeLabel.setPadding(dp(4), dp(8), dp(4), 0);
-        markerSizeSeek = new SeekBar(this);
-        markerSizeSeek.setMax(64);
-        int savedMarkerSize = Math.max(30, Math.min(94, prefs().getInt("marker_size_dp", 58)));
-        markerSizeSeek.setProgress(savedMarkerSize - 30);
-        updateMarkerSizeLabel(savedMarkerSize);
-        markerSizeSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                int value = 30 + progress;
-                updateMarkerSizeLabel(value);
-                if (fromUser) {
-                    prefs().edit().putInt("marker_size_dp", value).apply();
-                    resizeVisibleMarker(value);
-                }
-            }
-            @Override public void onStartTrackingTouch(SeekBar seekBar) { }
-            @Override public void onStopTrackingTouch(SeekBar seekBar) { }
-        });
-        panel.addView(markerSizeLabel, new LinearLayout.LayoutParams(-1, -2));
-        panel.addView(markerSizeSeek, new LinearLayout.LayoutParams(-1, dp(36)));
-
         panelParams = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.WRAP_CONTENT,
@@ -474,32 +450,16 @@ public class TapAccessibilityService extends AccessibilityService {
             points = java.util.Collections.singletonList(new TapPoint(size[0] / 2, size[1] / 2));
         }
         TapPoint current = points.get(0);
-        FrameLayout marker = new FrameLayout(this);
+        int markerSize = 48;
+        int diameter = dp(markerSize);
+        View marker = new View(this);
         GradientDrawable markerOuter = new GradientDrawable();
         markerOuter.setShape(GradientDrawable.OVAL);
-        markerOuter.setColor(Color.argb(72, 20, 184, 166));
+        markerOuter.setColor(Color.argb(45, 8, 126, 114));
         markerOuter.setStroke(dp(3), Color.WHITE);
         marker.setBackground(markerOuter);
-        marker.setElevation(dp(12));
-        marker.setContentDescription("نشانگر هدف؛ برای جابه‌جایی بکش و رها کن");
-
-        int innerDiameter = Math.max(dp(22), (int) (dp(Math.max(30, Math.min(94,
-                prefs().getInt("marker_size_dp", 58)))) * 0.66f));
-        TextView targetGlyph = new TextView(this);
-        targetGlyph.setText("⌖");
-        targetGlyph.setTextColor(Color.WHITE);
-        targetGlyph.setTextSize(30);
-        targetGlyph.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        targetGlyph.setGravity(Gravity.CENTER);
-        GradientDrawable markerInner = new GradientDrawable();
-        markerInner.setShape(GradientDrawable.OVAL);
-        markerInner.setColor(Color.rgb(8, 126, 114));
-        markerInner.setStroke(dp(1), Color.rgb(173, 255, 242));
-        targetGlyph.setBackground(markerInner);
-        marker.addView(targetGlyph, new FrameLayout.LayoutParams(
-                innerDiameter, innerDiameter, Gravity.CENTER));
-        int markerSize = Math.max(30, Math.min(94, prefs().getInt("marker_size_dp", 58)));
-        int diameter = dp(markerSize);
+        marker.setElevation(dp(8));
+        marker.setContentDescription("نشانگر محل لمس؛ برای جابه‌جایی بکش و رها کن");
         markerParams = new WindowManager.LayoutParams(diameter, diameter,
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
@@ -544,7 +504,7 @@ public class TapAccessibilityService extends AccessibilityService {
         try {
             windowManager.addView(marker, markerParams);
             targetMarker = marker;
-            updatePanel("نشانگر را روی محل دلخواه بکش و رها کن", false);
+            updatePanel("دایره را روی محل لمس بکش و رها کن", false);
         } catch (Exception e) {
             targetMarker = null;
             markerParams = null;
