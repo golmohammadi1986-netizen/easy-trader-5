@@ -128,13 +128,13 @@ public class MainActivity extends Activity {
         title.setTextColor(INK);
         root.addView(title, matchWrap());
 
-        TextView subtitle = body("ابزار عمومی لمس خودکار اندروید");
+        TextView subtitle = body("ابزار عمومی لمس خودکار اندروید · سازگار با همراه اول و سایر اپراتورها");
         subtitle.setPadding(0, dp(3), 0, dp(16));
         root.addView(subtitle, matchWrap());
 
         LinearLayout disclosure = card();
         addSectionTitle(disclosure, "شفافیت و اجازه استفاده");
-        disclosure.addView(body("این برنامه فقط لمس‌هایی را اجرا می‌کند که خودت با مختصات و تنظیمات مشخص می‌کنی. "
+        disclosure.addView(body("این برنامه فقط لمس‌هایی را اجرا می‌کند که خودت با نشانگر و تنظیمات مشخص می‌کنی. "
                 + "برای اجرای لمس از سرویس دسترس‌پذیری اندروید استفاده می‌شود؛ محتوای صفحه، متن‌ها، رمزها "
                 + "یا اطلاعات برنامه‌های دیگر خوانده یا ضبط نمی‌شوند. هیچ داده‌ای از گوشی ارسال نمی‌شود "
                 + "و برنامه مجوز اینترنت ندارد. سرویس را هر زمان بخواهی می‌توانی از تنظیمات اندروید خاموش کنی. "
@@ -183,8 +183,9 @@ public class MainActivity extends Activity {
         limitInput = numberField(settingsCard, "تعداد لمس (۰ = بدون محدودیت)", String.valueOf(prefs.getInt("limit", 20)));
         countdownInput = numberField(settingsCard, "شمارش معکوس شروع (۰ تا ۶۰ ثانیه)", String.valueOf(prefs.getInt("countdown", 3)));
 
-        TextView hint = body("نقاط را به شکل x,y وارد کن. هر نقطه را در یک خط یا با ; جدا کن. "
-                + "حداکثر ۲۰ نقطه مجاز است. مختصات با تغییر جهت صفحه باید دوباره بررسی شوند.");
+        TextView hint = body("محل لمس را فقط با نشانگر شناور انتخاب کن؛ نشانگر را بکش و روی نقطه دلخواه رها کن. "
+                + "فاصله ۱ تا ۶۰۰۰ میلی‌ثانیه قابل تنظیم است؛ به‌دلیل محدودیت زمان اجرای لمس اندروید، فاصله واقعی کمتر از حدود ۴۵ میلی‌ثانیه تضمین نمی‌شود. "
+                + "اجرای لمس روی خود گوشی انجام می‌شود و به اینترنت یا اپراتور سیم‌کارت وابسته نیست؛ همراه اول فقط بر سرعت پاسخ‌گویی برنامه‌های آنلاین اثر می‌گذارد.");
         hint.setPadding(0, dp(10), 0, 0);
         settingsCard.addView(hint, matchWrap());
         root.addView(settingsCard, sectionParams());
