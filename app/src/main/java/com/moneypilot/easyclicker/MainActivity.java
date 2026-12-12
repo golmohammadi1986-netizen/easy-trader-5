@@ -605,6 +605,7 @@ public class MainActivity extends Activity {
         boolean connected = TapAccessibilityService.isConnected();
         serviceStatus.setText("سرویس دسترس‌پذیری: " + (enabled ? (connected ? "فعال و آماده" : "فعال؛ در حال اتصال") : "غیرفعال"));
         int[] size = screenSize();
+        updatePointStatus();
         screenStatus.setText("ابعاد نمایشگر: " + size[0] + " × " + size[1] + " پیکسل");
         String status = prefs.getString("status_message", "متوقف");
         int done = prefs.getInt("done", 0);
