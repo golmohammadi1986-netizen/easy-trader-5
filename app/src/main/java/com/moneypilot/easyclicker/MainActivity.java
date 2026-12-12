@@ -99,187 +99,111 @@ public class MainActivity extends Activity {
         final int pad = dp(18);
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
-        scroll.setBackgroundColor(Color.rgb(243, 247, 245));
-
+        scroll.setBackgroundColor(Color.rgb(245, 248, 247));
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        root.setPadding(pad, pad, pad, dp(28));
+        root.setPadding(pad, pad, pad, dp(24));
         scroll.addView(root);
-        root.setOnApplyWindowInsetsListener((view, insets) -> {
-            int left = 0, top = 0, right = 0, bottom = 0;
-            if (android.os.Build.VERSION.SDK_INT >= 30) {
-                android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars());
-                left = bars.left; top = bars.top; right = bars.right; bottom = bars.bottom;
-            } else {
-                left = insets.getSystemWindowInsetLeft();
-                top = insets.getSystemWindowInsetTop();
-                right = insets.getSystemWindowInsetRight();
-                bottom = insets.getSystemWindowInsetBottom();
-            }
-            view.setPadding(pad + left, pad + top, pad + right, dp(28) + bottom);
-            return insets;
-        });
 
         TextView title = new TextView(this);
         title.setText("کلیک‌یار");
-        title.setTextSize(28);
+        title.setTextSize(27);
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         title.setTextColor(INK);
         root.addView(title, matchWrap());
-
-        TextView subtitle = body("ابزار عمومی لمس خودکار اندروید · سازگار با همراه اول و سایر اپراتورها");
-        subtitle.setPadding(0, dp(3), 0, dp(16));
+        TextView subtitle = body("ابزار ساده لمس خودکار؛ کنترل کامل در دست خودت");
+        subtitle.setPadding(0, dp(3), 0, dp(14));
         root.addView(subtitle, matchWrap());
 
-        LinearLayout disclosure = card();
-        addSectionTitle(disclosure, "شفافیت و اجازه استفاده");
-        disclosure.addView(body("این برنامه فقط لمس‌هایی را اجرا می‌کند که خودت با نشانگر و تنظیمات مشخص می‌کنی. "
-                + "برای اجرای لمس از سرویس دسترس‌پذیری اندروید استفاده می‌شود؛ محتوای صفحه، متن‌ها، رمزها "
-                + "یا اطلاعات برنامه‌های دیگر خوانده یا ضبط نمی‌شوند. هیچ داده‌ای از گوشی ارسال نمی‌شود "
-                + "و برنامه مجوز اینترنت ندارد. سرویس را هر زمان بخواهی می‌توانی از تنظیمات اندروید خاموش کنی. "
-                + "فقط در برنامه‌ها و موقعیت‌هایی استفاده کن که لمس خودکار در آن‌ها مجاز است."), matchWrap());
-        acceptButton = button(consentAccepted ? "اجازه استفاده تأیید شده است" : "متوجه شدم و می‌پذیرم", TEAL);
+        LinearLayout consent = card();
+        consent.addView(body("برای اجرای لمس از سرویس دسترس‌پذیری اندروید استفاده می‌شود. برنامه محتوای صفحه یا اطلاعات شخصی را نمی‌خواند و هیچ داده‌ای ارسال نمی‌کند. فقط در جاهایی استفاده کن که لمس خودکار مجاز است."), matchWrap());
+        acceptButton = button(consentAccepted ? "تأیید شده" : "متوجه شدم و می‌پذیرم", TEAL);
         acceptButton.setOnClickListener(v -> {
             prefs.edit().putBoolean("consent_accepted", true).apply();
             consentAccepted = true;
             applyConsentState();
             refreshStatus();
         });
-        LinearLayout.LayoutParams acceptParams = matchWrap();
-        acceptParams.topMargin = dp(10);
-        disclosure.addView(acceptButton, acceptParams);
-        root.addView(disclosure, sectionParams());
+        LinearLayout.LayoutParams cp = matchWrap(); cp.topMargin = dp(8);
+        consent.addView(acceptButton, cp);
+        root.addView(consent, sectionParams());
 
-        LinearLayout statusCard = card();
-        addSectionTitle(statusCard, "وضعیت دستگاه");
-        serviceStatus = body("وضعیت سرویس: در حال بررسی");
-        runStatus = body("وضعیت اجرا: متوقف");
-        screenStatus = body("ابعاد نمایشگر: —");
-        statusCard.addView(serviceStatus, matchWrap());
-        statusCard.addView(runStatus, matchWrap());
-        statusCard.addView(screenStatus, matchWrap());
-        root.addView(statusCard, sectionParams());
+        LinearLayout status = card();
+        serviceStatus = body("سرویس: در حال بررسی");
+        runStatus = body("وضعیت: متوقف");
+        screenStatus = body("");
+        status.addView(serviceStatus, matchWrap());
+        status.addView(runStatus, matchWrap());
+        root.addView(status, sectionParams());
 
-        LinearLayout settingsCard = card();
-        addSectionTitle(settingsCard, "تنظیمات لمس");
-        pointStatus = body("محل لمس هنوز انتخاب نشده است.");
-        settingsCard.addView(pointStatus, matchWrap());
-        choosePointButton = button("✥ انتخاب محل لمس با نشانگر", TEAL);
+        LinearLayout settings = card();
+        addSectionTitle(settings, "تنظیمات");
+        pointStatus = body("محل لمس انتخاب نشده است.");
+        settings.addView(pointStatus, matchWrap());
+        choosePointButton = button("انتخاب محل لمس", TEAL);
         choosePointButton.setOnClickListener(v -> {
-            if (!consentAccepted || !isAccessibilityServiceEnabled()) {
-                toast("ابتدا سرویس دسترس‌پذیری را فعال کن.");
-            } else if (!TapAccessibilityService.showTargetMarkerFromUi()) {
-                toast("سرویس آماده نیست یا اجرا فعال است؛ ابتدا اجرا را متوقف کن.");
-            } else {
-                toast("نشانگر را روی محل دلخواه بکش و رها کن.");
-            }
+            if (!consentAccepted || !isAccessibilityServiceEnabled()) toast("ابتدا سرویس دسترس‌پذیری را فعال کن.");
+            else if (!TapAccessibilityService.showTargetMarkerFromUi()) toast("سرویس آماده نیست یا اجرا فعال است.");
+            else toast("دایره را بکش و در محل دلخواه رها کن.");
         });
-        LinearLayout.LayoutParams choosePointParams = matchWrap();
-        choosePointParams.topMargin = dp(8);
-        settingsCard.addView(choosePointButton, choosePointParams);
+        LinearLayout.LayoutParams bp = matchWrap(); bp.topMargin = dp(8);
+        settings.addView(choosePointButton, bp);
+        intervalInput = numberField(settings, "فاصله لمس‌ها (میلی‌ثانیه)", String.valueOf(prefs.getInt("interval", 250)));
+        limitInput = numberField(settings, "تعداد لمس (۰ = بدون محدودیت)", String.valueOf(prefs.getInt("limit", 20)));
+        countdownInput = new EditText(this);
+        countdownInput.setText("0");
+        countdownInput.setVisibility(View.GONE);
+        TextView note = body("نشانگر را جابه‌جا کن تا محل لمس ذخیره شود. مقدار فاصله هدف زمان‌بندی است؛ سرعت واقعی به اندروید و برنامه مقصد بستگی دارد.");
+        note.setPadding(0, dp(4), 0, 0);
+        settings.addView(note, matchWrap());
+        Button save = button("ذخیره تنظیمات", Color.rgb(231, 239, 235));
+        save.setTextColor(INK);
+        LinearLayout.LayoutParams sp = matchWrap(); sp.topMargin = dp(8);
+        settings.addView(save, sp);
+        save.setOnClickListener(v -> saveSettings());
+        root.addView(settings, sectionParams());
 
-        intervalInput = numberField(settingsCard, "فاصله بین لمس‌ها (۱ تا ۶۰۰۰ میلی‌ثانیه)", String.valueOf(prefs.getInt("interval", 250)));
-        limitInput = numberField(settingsCard, "تعداد لمس (۰ = بدون محدودیت)", String.valueOf(prefs.getInt("limit", 20)));
-        countdownInput = numberField(settingsCard, "شمارش معکوس شروع (۰ تا ۶۰ ثانیه)", String.valueOf(prefs.getInt("countdown", 3)));
-
-        TextView hint = body("محل لمس را فقط با نشانگر شناور انتخاب کن؛ نشانگر را بکش و روی نقطه دلخواه رها کن. "
-                + "فاصله ۱ تا ۶۰۰۰ میلی‌ثانیه قابل تنظیم است؛ به‌دلیل محدودیت زمان اجرای لمس اندروید، این مقدار هدف زمان‌بندی است؛ اندروید و سخت‌افزار ممکن است به‌دلیل زمان تزریق لمس و زمان‌بندی سیستم فاصله واقعی بیشتری ایجاد کنند و ۱ میلی‌ثانیه تضمین‌شده نیست. "
-                + "اجرای لمس روی خود گوشی انجام می‌شود و به اینترنت یا اپراتور سیم‌کارت وابسته نیست؛ همراه اول فقط بر سرعت پاسخ‌گویی برنامه‌های آنلاین اثر می‌گذارد.");
-        hint.setPadding(0, dp(10), 0, 0);
-        settingsCard.addView(hint, matchWrap());
-        root.addView(settingsCard, sectionParams());
-
-        LinearLayout reminderCard = card();
-        addSectionTitle(reminderCard, "یادآور زمان شروع");
-        reminderStatus = body("یادآوری فعالی تنظیم نشده است. در زمان انتخاب‌شده فقط اعلان دریافت می‌کنی؛ شروع لمس همچنان باید با زدن دکمه شروع توسط خودت انجام شود.");
-        reminderCard.addView(reminderStatus, matchWrap());
-        reminderButton = button("تنظیم یادآور", TEAL);
-        reminderButton.setOnClickListener(v -> showReminderPicker());
-        LinearLayout.LayoutParams reminderParams = matchWrap();
-        reminderParams.topMargin = dp(8);
-        reminderCard.addView(reminderButton, reminderParams);
-        Button cancelReminderButton = button("لغو یادآور", Color.rgb(231, 239, 235));
-        cancelReminderButton.setTextColor(INK);
-        cancelReminderButton.setOnClickListener(v -> cancelReminder());
-        LinearLayout.LayoutParams cancelReminderParams = matchWrap();
-        cancelReminderParams.topMargin = dp(6);
-        reminderCard.addView(cancelReminderButton, cancelReminderParams);
-        root.addView(reminderCard, sectionParams());
-        updateReminderStatus();
-
-        LinearLayout permissionCard = card();
-        addSectionTitle(permissionCard, "فعال‌سازی سرویس");
-        TextView permissionHint = body("برای اجرای لمس، اندروید باید سرویس این برنامه را به‌صورت دستی و از تنظیمات خودش فعال کند. "
-                + "این برنامه نمی‌تواند این اجازه را به‌جای تو فعال کند. اگر اندروید ۱۳ یا بالاتر به‌دلیل نصب مستقیم APK دسترسی را قفل کرد، "
-                + "ابتدا تلاش کن سرویس را فعال کنی؛ سپس در اطلاعات برنامه از منوی ⋮ گزینه Allow restricted settings را انتخاب کن. "
-                + "این اجازه حساس است؛ فقط وقتی ادامه بده که به منبع و سازنده برنامه اعتماد داری.");
-        permissionCard.addView(permissionHint, matchWrap());
+        LinearLayout permissions = card();
+        addSectionTitle(permissions, "فعال‌سازی");
+        permissions.addView(body("برای استفاده، سرویس را یک‌بار در تنظیمات اندروید روشن کن."), matchWrap());
         enableButton = button("باز کردن تنظیمات دسترس‌پذیری", TEAL);
         enableButton.setOnClickListener(v -> openAccessibilitySettings());
-        LinearLayout.LayoutParams buttonParams = matchWrap();
-        buttonParams.topMargin = dp(10);
-        permissionCard.addView(enableButton, buttonParams);
-        Button appInfoButton = button("اطلاعات برنامه و اجازه‌های محدود", Color.rgb(65, 94, 111));
-        appInfoButton.setOnClickListener(v -> {
-            Intent details = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                    Uri.parse("package:" + getPackageName()));
-            startActivity(details);
-        });
-        LinearLayout.LayoutParams appInfoParams = matchWrap();
-        appInfoParams.topMargin = dp(8);
-        permissionCard.addView(appInfoButton, appInfoParams);
-        root.addView(permissionCard, sectionParams());
+        LinearLayout.LayoutParams ep = matchWrap(); ep.topMargin = dp(8);
+        permissions.addView(enableButton, ep);
+        Button appInfo = button("اطلاعات برنامه", Color.rgb(65, 94, 111));
+        appInfo.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))));
+        LinearLayout.LayoutParams aip = matchWrap(); aip.topMargin = dp(6);
+        permissions.addView(appInfo, aip);
+        root.addView(permissions, sectionParams());
 
-        LinearLayout actions = card();
-        addSectionTitle(actions, "کنترل اجرا");
-        startButton = button("شروع با شمارش معکوس", TEAL);
+        LinearLayout controls = card();
+        addSectionTitle(controls, "کنترل");
+        startButton = button("شروع دستی", Color.rgb(19, 145, 88));
         startButton.setOnClickListener(v -> beginStart());
-        actions.addView(startButton, matchWrap());
-
+        controls.addView(startButton, matchWrap());
         pauseButton = button("مکث / ادامه", Color.rgb(65, 94, 111));
         pauseButton.setOnClickListener(v -> togglePause());
-        LinearLayout.LayoutParams actionParams = matchWrap();
-        actionParams.topMargin = dp(8);
-        actions.addView(pauseButton, actionParams);
-
-        Button stopButton = button("توقف اضطراری", RED);
-        stopButton.setOnClickListener(v -> stopNow("توقف اضطراری توسط کاربر"));
-        LinearLayout.LayoutParams stopParams = matchWrap();
-        stopParams.topMargin = dp(8);
-        actions.addView(stopButton, stopParams);
-
-        Button panelButton = button("نمایش دوباره پنل شناور", Color.rgb(65, 94, 111));
-        panelButton.setOnClickListener(v -> {
-            if (!consentAccepted || !isAccessibilityServiceEnabled()) toast("ابتدا اجازه استفاده و سرویس دسترس‌پذیری را فعال کن.");
-            else if (!TapAccessibilityService.showPanelFromUi()) toast("سرویس هنوز آماده نیست؛ یک‌بار آن را خاموش و روشن کن.");
+        LinearLayout.LayoutParams pp = matchWrap(); pp.topMargin = dp(7);
+        controls.addView(pauseButton, pp);
+        Button stop = button("توقف", RED);
+        stop.setOnClickListener(v -> stopNow("توقف توسط کاربر"));
+        LinearLayout.LayoutParams tp = matchWrap(); tp.topMargin = dp(7);
+        controls.addView(stop, tp);
+        Button panel = button("نمایش پنل شناور", Color.rgb(65, 94, 111));
+        panel.setOnClickListener(v -> {
+            if (!consentAccepted || !isAccessibilityServiceEnabled()) toast("ابتدا سرویس را فعال کن.");
+            else if (!TapAccessibilityService.showPanelFromUi()) toast("سرویس هنوز آماده نیست.");
         });
-        LinearLayout.LayoutParams panelParams = matchWrap();
-        panelParams.topMargin = dp(8);
-        actions.addView(panelButton, panelParams);
-
-        Button saveButton = button("ذخیره تنظیمات", Color.rgb(231, 239, 235));
-        saveButton.setTextColor(INK);
-        saveButton.setOnClickListener(v -> saveSettings());
-        LinearLayout.LayoutParams saveParams = matchWrap();
-        saveParams.topMargin = dp(8);
-        actions.addView(saveButton, saveParams);
-        root.addView(actions, sectionParams());
-
-        TextView footer = body("نکته ایمنی: ابتدا مختصات را در یک برنامه بی‌خطر آزمایش کن. "
-                + "این ابزار سفارش ثبت نمی‌کند، زمان مجاز برنامه‌های دیگر را دور نمی‌زند و برای جلو افتادن از صف یا دور زدن محدودیت‌ها طراحی نشده است.");
-        footer.setTextColor(Color.rgb(139, 76, 43));
-        footer.setPadding(dp(4), dp(4), dp(4), dp(14));
-        root.addView(footer, matchWrap());
+        LinearLayout.LayoutParams fp = matchWrap(); fp.topMargin = dp(7);
+        controls.addView(panel, fp);
+        root.addView(controls, sectionParams());
 
         setContentView(scroll);
-        getWindow().setStatusBarColor(Color.rgb(243, 247, 245));
-        getWindow().setNavigationBarColor(Color.rgb(243, 247, 245));
-        if (android.os.Build.VERSION.SDK_INT >= 26) {
-            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
-        } else if (android.os.Build.VERSION.SDK_INT >= 23) {
-            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
-        }
+        getWindow().setStatusBarColor(Color.rgb(245, 248, 247));
+        getWindow().setNavigationBarColor(Color.rgb(245, 248, 247));
+        if (Build.VERSION.SDK_INT >= 26) getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        else if (Build.VERSION.SDK_INT >= 23) getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
     }
 
     private LinearLayout card() {
