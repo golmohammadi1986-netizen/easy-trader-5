@@ -78,6 +78,10 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        if (pointsInput != null && !prefs.getBoolean("running", false)
+                && !prefs.getBoolean("counting_down", false)) {
+            pointsInput.setText(prefs.getString("points", pointsInput.getText().toString()));
+        }
         refreshStatus();
         uiHandler.removeCallbacks(refreshRunnable);
         uiHandler.post(refreshRunnable);
