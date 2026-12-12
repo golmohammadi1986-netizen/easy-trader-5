@@ -24,6 +24,7 @@ import android.view.View;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
 import android.widget.Button;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.SeekBar;
 import android.widget.TextView;
@@ -54,6 +55,7 @@ public class TapAccessibilityService extends AccessibilityService {
     };
     private long activeRunToken = -1L;
     private long lastDispatchElapsed = 0L;
+    private long lastPanelUpdateElapsed = 0L;
     private int activePointIndex = 0;
     private int activeScreenWidth = 0;
     private int activeScreenHeight = 0;
@@ -162,6 +164,7 @@ public class TapAccessibilityService extends AccessibilityService {
         activeRunToken = token;
         activePointIndex = 0;
         lastDispatchElapsed = 0L;
+        lastPanelUpdateElapsed = 0L;
         gestureInFlight = false;
         activeScreenWidth = size[0];
         activeScreenHeight = size[1];
@@ -174,7 +177,7 @@ public class TapAccessibilityService extends AccessibilityService {
         Path path = new Path();
         path.moveTo(point.x, point.y);
         GestureDescription gesture = new GestureDescription.Builder()
-                .addStroke(new GestureDescription.StrokeDescription(path, 0, 45)).build();
+                .addStroke(new GestureDescription.StrokeDescription(path, 0, 1)).build();
         gestureInFlight = true;
         lastDispatchElapsed = SystemClock.elapsedRealtime();
 
@@ -188,7 +191,11 @@ public class TapAccessibilityService extends AccessibilityService {
                         .putInt("point_index", (activePointIndex + 1) % activePoints.size())
                         .putString("status_message", "در حال اجرا").apply();
                 activePointIndex = (activePointIndex + 1) % activePoints.size();
-                updatePanel("در حال اجرا · " + done + " لمس", current.paused);
+                long panelNow = SystemClock.elapsedRealtime();
+                if (done == 1 || done % 10 == 0 || panelNow - lastPanelUpdateElapsed >= 100L) {
+                    updatePanel("در حال اجرا · " + done + " لمس", current.paused);
+                    lastPanelUpdateElapsed = panelNow;
+                }
                 if (current.limit > 0 && done >= current.limit) {
                     stopRun("تعداد لمس کامل شد");
                     return;
@@ -467,19 +474,30 @@ public class TapAccessibilityService extends AccessibilityService {
             points = java.util.Collections.singletonList(new TapPoint(size[0] / 2, size[1] / 2));
         }
         TapPoint current = points.get(0);
-        TextView marker = new TextView(this);
-        marker.setText("✥");
-        marker.setTextColor(Color.WHITE);
-        marker.setTextSize(28);
-        marker.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        marker.setGravity(Gravity.CENTER);
-        GradientDrawable markerBg = new GradientDrawable();
-        markerBg.setShape(GradientDrawable.OVAL);
-        markerBg.setColor(Color.rgb(8, 126, 114));
-        markerBg.setStroke(dp(3), Color.WHITE);
-        marker.setBackground(markerBg);
-        marker.setElevation(dp(8));
-        marker.setContentDescription("نشانگر محل لمس؛ برای جابه‌جایی بکش و رها کن");
+        FrameLayout marker = new FrameLayout(this);
+        GradientDrawable markerOuter = new GradientDrawable();
+        markerOuter.setShape(GradientDrawable.OVAL);
+        markerOuter.setColor(Color.argb(72, 20, 184, 166));
+        markerOuter.setStroke(dp(3), Color.WHITE);
+        marker.setBackground(markerOuter);
+        marker.setElevation(dp(12));
+        marker.setContentDescription("نشانگر هدف؛ برای جابه‌جایی بکش و رها کن");
+
+        int innerDiameter = Math.max(dp(22), (int) (dp(Math.max(30, Math.min(94,
+                prefs().getInt("marker_size_dp", 58)))) * 0.66f));
+        TextView targetGlyph = new TextView(this);
+        targetGlyph.setText("⌖");
+        targetGlyph.setTextColor(Color.WHITE);
+        targetGlyph.setTextSize(30);
+        targetGlyph.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        targetGlyph.setGravity(Gravity.CENTER);
+        GradientDrawable markerInner = new GradientDrawable();
+        markerInner.setShape(GradientDrawable.OVAL);
+        markerInner.setColor(Color.rgb(8, 126, 114));
+        markerInner.setStroke(dp(1), Color.rgb(173, 255, 242));
+        targetGlyph.setBackground(markerInner);
+        marker.addView(targetGlyph, new FrameLayout.LayoutParams(
+                innerDiameter, innerDiameter, Gravity.CENTER));
         int markerSize = Math.max(30, Math.min(94, prefs().getInt("marker_size_dp", 58)));
         int diameter = dp(markerSize);
         markerParams = new WindowManager.LayoutParams(diameter, diameter,
