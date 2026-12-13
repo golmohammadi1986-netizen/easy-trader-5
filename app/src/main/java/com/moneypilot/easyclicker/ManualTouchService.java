@@ -21,7 +21,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
-public class ManualTouchService extends AccessibilityService {
+public class ManualTouchService extends AccessibilityService {\n    private static volatile ManualTouchService instance;\n    public static boolean showFromActivity(){ManualTouchService s=instance;if(s==null)return false;s.show();return s.marker!=null&&s.panel!=null;}
     public static final String ACTION_SHOW="com.moneypilot.easyclicker.SHOW";
     private WindowManager wm;
     private TextView marker;
@@ -35,12 +35,12 @@ public class ManualTouchService extends AccessibilityService {
     private Button makeButton(String s,int color){
         Button b=new Button(this);b.setText(s);b.setAllCaps(false);b.setTextSize(13);b.setTextColor(Color.WHITE);b.setMinHeight(dp(44));b.setBackground(shape(color,12));return b;
     }
-    @Override public void onServiceConnected(){super.onServiceConnected();wm=(WindowManager)getSystemService(WINDOW_SERVICE);}
+    @Override public void onServiceConnected(){super.onServiceConnected();instance=this;wm=(WindowManager)getSystemService(WINDOW_SERVICE);}
     @Override public void onAccessibilityEvent(AccessibilityEvent e){}
     @Override public void onInterrupt(){}
     @Override public int onStartCommand(Intent intent,int flags,int id){return super.onStartCommand(intent,flags,id);}
     @Override public boolean onUnbind(Intent intent){removeAll();return super.onUnbind(intent);}
-    @Override public void onDestroy(){removeAll();super.onDestroy();}
+    @Override public void onDestroy(){removeAll();if(instance==this)instance=null;super.onDestroy();}
     @Override public void onStart(Intent intent,int startId){super.onStart(intent,startId);if(intent!=null&&ACTION_SHOW.equals(intent.getAction()))show();}
     @Override public void onConfigurationChanged(android.content.res.Configuration c){super.onConfigurationChanged(c);}
     private void show(){
