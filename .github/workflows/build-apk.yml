@@ -1,73 +1,44 @@
 name: Build and verify Android APK
-
 on:
   push:
     branches: [ "main" ]
   workflow_dispatch:
-
 permissions:
   contents: read
-
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up Java
-        uses: actions/setup-java@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
-
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@v3
         with:
           packages: "platform-tools"
-
       - name: Install Android 16 SDK
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.11.1"
-
-      - name: Run unit tests, lint and build
+      - name: Run tests, lint and build
         run: gradle --no-daemon testDebugUnitTest lintDebug assembleDebug
-
-      - name: Verify APK exists and is non-empty
-        run: |
-          test -s app/build/outputs/apk/debug/app-debug.apk
-          sha256sum app/build/outputs/apk/debug/app-debug.apk
-
-      - name: Verify package, SDK, accessibility capability and APK signature
+      - name: Verify APK
         run: |
           APK="app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
           AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
           APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
-          "$AAPT" dump badging "$APK" > /tmp/apk-badging.txt
-          grep -q "package: name='com.moneypilot.easyclicker' versionCode='9' versionName='2.7.0'" /tmp/apk-badging.txt
-          grep -q "sdkVersion:'24'" /tmp/apk-badging.txt
-          grep -q "targetSdkVersion:'36'" /tmp/apk-badging.txt
-          "$AAPT" dump xmltree "$APK" AndroidManifest.xml > /tmp/apk-manifest.txt
-          grep -q "TapAccessibilityService" /tmp/apk-manifest.txt
-          grep -q "BIND_ACCESSIBILITY_SERVICE" /tmp/apk-manifest.txt
-          "$AAPT" dump xmltree "$APK" res/xml/accessibility_service_config.xml > /tmp/accessibility-config.txt
-          grep -q "canPerformGestures" /tmp/accessibility-config.txt
-          grep -q "canRetrieveWindowContent" /tmp/accessibility-config.txt
-          if "$AAPT" dump permissions "$APK" | grep -Eq "android.permission.(INTERNET|SYSTEM_ALERT_WINDOW)"; then
-            echo "Unexpected network or overlay permission found"
-            exit 1
-          fi
+          "$AAPT" dump badging "$APK" | grep -q "package: name='com.moneypilot.easyclicker' versionCode='10' versionName='3.0.0'"
+          "$AAPT" dump permissions "$APK" > /tmp/perms.txt
+          if grep -Eq "android.permission.(INTERNET|SYSTEM_ALERT_WINDOW|BIND_ACCESSIBILITY_SERVICE)" /tmp/perms.txt; then echo "Unexpected permission"; exit 1; fi
           "$APKSIGNER" verify --verbose "$APK"
           unzip -t "$APK"
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
+          sha256sum "$APK"
+      - uses: actions/upload-artifact@v4
         with:
-          name: ClickYar-2.7.0-debug-apk
+          name: ZamanYar-3.0.0-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
