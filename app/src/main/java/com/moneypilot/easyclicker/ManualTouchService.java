@@ -21,7 +21,9 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
-public class ManualTouchService extends AccessibilityService {\n    private static volatile ManualTouchService instance;\n    public static boolean showFromActivity(){ManualTouchService s=instance;if(s==null)return false;s.show();return s.marker!=null&&s.panel!=null;}
+public class ManualTouchService extends AccessibilityService {
+    private static volatile ManualTouchService instance;
+    public static boolean showFromActivity(){ManualTouchService s=instance;if(s==null)return false;s.show();return s.marker!=null&&s.panel!=null;}
     public static final String ACTION_SHOW="com.moneypilot.easyclicker.SHOW";
     private WindowManager wm;
     private TextView marker;
