@@ -1,551 +1,172 @@
 package com.moneypilot.easyclicker;
 
 import android.app.Activity;
-import android.app.AlertDialog;
-import android.app.AlarmManager;
-import android.app.TimePickerDialog;
-import android.app.PendingIntent;
-import android.Manifest;
-import android.content.ComponentName;
-import android.content.Intent;
-import android.content.SharedPreferences;
+import android.content.Context;
 import android.graphics.Color;
-import android.graphics.Point;
-import android.net.Uri;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
-import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
-import android.provider.Settings;
-import android.text.InputType;
-import android.text.TextUtils;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.media.AudioManager;
+import android.media.ToneGenerator;
 import android.view.Gravity;
 import android.view.View;
-import android.view.WindowInsets;
-import android.view.WindowManager;
-import android.view.accessibility.AccessibilityManager;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
-import android.widget.Toast;
-
-import java.util.Calendar;
-import java.util.Date;
-import java.text.DateFormat;
-
-import java.util.List;
+import android.text.InputType;
+import java.util.Locale;
 
 public class MainActivity extends Activity {
-    private static final String PREFS = "clicker_settings";
-    private static final int INK = Color.rgb(24, 42, 40);
-    private static final int MUTED = Color.rgb(94, 112, 107);
-    private static final int TEAL = Color.rgb(8, 126, 114);
-    private static final int RED = Color.rgb(184, 55, 60);
-    private final Handler uiHandler = new Handler(Looper.getMainLooper());
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private TextView clock, status, reaction;
+    private EditText secondsInput;
+    private Button start, pause, mark;
+    private long deadline, remaining, alertAt;
+    private boolean running, alerted, paused;
+    private ToneGenerator tone;
 
-    private SharedPreferences prefs;
-    private EditText intervalInput, limitInput, countdownInput;
-    private TextView pointStatus;
-    private Button choosePointButton;
-    private TextView serviceStatus, runStatus, screenStatus;
-    private Button acceptButton, startButton, enableButton, pauseButton, reminderButton;
-    private TextView reminderStatus;
-    private boolean consentAccepted;
-
-    private final Runnable refreshRunnable = new Runnable() {
+    private final Runnable ticker = new Runnable() {
         @Override public void run() {
-            refreshStatus();
-            uiHandler.postDelayed(this, 500);
+            if (!running || paused) return;
+            long left = Math.max(0, deadline - SystemClock.elapsedRealtime());
+            clock.setText(format(left));
+            if (left == 0) {
+                running = false;
+                alerted = true;
+                alertAt = SystemClock.elapsedRealtime();
+                status.setText("زمان رسید — اقدام دستی");
+                start.setText("شروع دوباره");
+                pause.setEnabled(false);
+                mark.setEnabled(true);
+                signal();
+                return;
+            }
+            handler.postDelayed(this, Math.min(30, Math.max(8, left % 1000 == 0 ? 30 : 16)));
         }
     };
 
-    @Override protected void onCreate(Bundle state) {
-        super.onCreate(state);
-        prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
-        if (!prefs.contains("points")) {
-            int[] initialSize = screenSize();
-            prefs.edit().putString("points", (initialSize[0] / 2) + "," + (initialSize[1] / 2)).apply();
-        }
-        consentAccepted = prefs.getBoolean("consent_accepted", false);
-        // Never resume an old run after a process restart.
-        if (prefs.getBoolean("running", false) || prefs.getBoolean("counting_down", false)) {
-            prefs.edit().putBoolean("running", false).putBoolean("counting_down", false)
-                    .putBoolean("paused", false).putString("status_message", "اجرای قبلی برای ایمنی متوقف شد").apply();
-        }
-        buildUi();
-        applyConsentState();
-        refreshStatus();
+    @Override public void onCreate(Bundle b) {
+        super.onCreate(b);
+        tone = new ToneGenerator(AudioManager.STREAM_NOTIFICATION, 90);
+        build();
     }
 
-    @Override protected void onResume() {
-        super.onResume();
-        if (pointStatus != null) updatePointStatus();
-        refreshStatus();
-        uiHandler.removeCallbacks(refreshRunnable);
-        uiHandler.post(refreshRunnable);
-    }
-
-    @Override protected void onPause() {
-        uiHandler.removeCallbacks(refreshRunnable);
-        super.onPause();
-    }
-
-    private void buildUi() {
-        final int pad = dp(18);
-        ScrollView scroll = new ScrollView(this);
-        scroll.setFillViewport(true);
-        scroll.setBackgroundColor(Color.rgb(245, 248, 247));
+    private void build() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
+        root.setGravity(Gravity.CENTER_HORIZONTAL);
+        root.setPadding(dp(22), dp(28), dp(22), dp(24));
+        root.setBackgroundColor(Color.rgb(244,248,246));
         root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        root.setPadding(pad, pad, pad, dp(24));
-        scroll.addView(root);
 
-        TextView title = new TextView(this);
-        title.setText("کلیک‌یار");
-        title.setTextSize(27);
-        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        title.setTextColor(INK);
-        root.addView(title, matchWrap());
-        TextView subtitle = body("ابزار ساده لمس خودکار؛ کنترل کامل در دست خودت");
-        subtitle.setPadding(0, dp(3), 0, dp(14));
-        root.addView(subtitle, matchWrap());
+        TextView title = text("زمان‌یار", 28, Color.rgb(22,45,40), true);
+        root.addView(title, params(-1,-2));
+        TextView sub = text("شمارش دقیق، هشدار فوری، ثبت زمان واکنش", 14, Color.rgb(94,112,106), false);
+        LinearLayout.LayoutParams sp=params(-1,-2); sp.topMargin=dp(6); root.addView(sub,sp);
 
-        LinearLayout consent = card();
-        consent.addView(body("برای اجرای لمس از سرویس دسترس‌پذیری اندروید استفاده می‌شود. برنامه محتوای صفحه یا اطلاعات شخصی را نمی‌خواند و هیچ داده‌ای ارسال نمی‌کند. فقط در جاهایی استفاده کن که لمس خودکار مجاز است."), matchWrap());
-        acceptButton = button(consentAccepted ? "تأیید شده" : "متوجه شدم و می‌پذیرم", TEAL);
-        acceptButton.setOnClickListener(v -> {
-            prefs.edit().putBoolean("consent_accepted", true).apply();
-            consentAccepted = true;
-            applyConsentState();
-            refreshStatus();
-        });
-        LinearLayout.LayoutParams cp = matchWrap(); cp.topMargin = dp(8);
-        consent.addView(acceptButton, cp);
-        root.addView(consent, sectionParams());
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL); card.setGravity(Gravity.CENTER);
+        card.setPadding(dp(18),dp(26),dp(18),dp(24));
+        GradientDrawable bg=new GradientDrawable(); bg.setColor(Color.WHITE); bg.setCornerRadius(dp(22)); bg.setStroke(dp(1),Color.rgb(220,231,225)); card.setBackground(bg);
+        LinearLayout.LayoutParams cp=params(-1,-2); cp.topMargin=dp(28); root.addView(card,cp);
 
-        LinearLayout status = card();
-        serviceStatus = body("سرویس: در حال بررسی");
-        runStatus = body("وضعیت: متوقف");
-        screenStatus = body("");
-        status.addView(serviceStatus, matchWrap());
-        status.addView(runStatus, matchWrap());
-        root.addView(status, sectionParams());
+        clock=text("00:05.000",48,Color.rgb(8,126,114),true);
+        clock.setGravity(Gravity.CENTER); clock.setTextDirection(View.TEXT_DIRECTION_LTR);
+        card.addView(clock,params(-1,-2));
+        status=text("آماده",15,Color.rgb(94,112,106),true);
+        status.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams st=params(-1,-2); st.topMargin=dp(12); card.addView(status,st);
 
-        LinearLayout settings = card();
-        addSectionTitle(settings, "تنظیمات");
-        pointStatus = body("محل لمس انتخاب نشده است.");
-        settings.addView(pointStatus, matchWrap());
-        choosePointButton = button("انتخاب محل لمس", TEAL);
-        choosePointButton.setOnClickListener(v -> {
-            if (!consentAccepted || !isAccessibilityServiceEnabled()) toast("ابتدا سرویس دسترس‌پذیری را فعال کن.");
-            else if (!TapAccessibilityService.showTargetMarkerFromUi()) toast("سرویس آماده نیست یا اجرا فعال است.");
-            else toast("دایره را بکش و در محل دلخواه رها کن.");
-        });
-        LinearLayout.LayoutParams bp = matchWrap(); bp.topMargin = dp(8);
-        settings.addView(choosePointButton, bp);
-        intervalInput = numberField(settings, "فاصله لمس‌ها (میلی‌ثانیه)", String.valueOf(prefs.getInt("interval", 250)));
-        limitInput = numberField(settings, "تعداد لمس (۰ = بدون محدودیت)", String.valueOf(prefs.getInt("limit", 20)));
-        countdownInput = new EditText(this);
-        countdownInput.setText("0");
-        countdownInput.setVisibility(View.GONE);
-        TextView note = body("نشانگر را جابه‌جا کن تا محل لمس ذخیره شود. مقدار فاصله هدف زمان‌بندی است؛ سرعت واقعی به اندروید و برنامه مقصد بستگی دارد.");
-        note.setPadding(0, dp(4), 0, 0);
-        settings.addView(note, matchWrap());
-        Button save = button("ذخیره تنظیمات", Color.rgb(231, 239, 235));
-        save.setTextColor(INK);
-        LinearLayout.LayoutParams sp = matchWrap(); sp.topMargin = dp(8);
-        settings.addView(save, sp);
-        save.setOnClickListener(v -> saveSettings());
-        root.addView(settings, sectionParams());
+        TextView label=text("زمان شمارش معکوس (ثانیه)",14,Color.rgb(30,52,47),true);
+        LinearLayout.LayoutParams lp=params(-1,-2); lp.topMargin=dp(28); root.addView(label,lp);
+        secondsInput=new EditText(this);
+        secondsInput.setText("5"); secondsInput.setSingleLine(true); secondsInput.setTextSize(20);
+        secondsInput.setGravity(Gravity.CENTER); secondsInput.setInputType(InputType.TYPE_CLASS_NUMBER);
+        secondsInput.setTextDirection(View.TEXT_DIRECTION_LTR);
+        secondsInput.setPadding(dp(12),dp(10),dp(12),dp(10));
+        GradientDrawable field=new GradientDrawable(); field.setColor(Color.WHITE); field.setCornerRadius(dp(12)); field.setStroke(dp(1),Color.rgb(205,220,212)); secondsInput.setBackground(field);
+        LinearLayout.LayoutParams ep=params(-1,dp(54)); ep.topMargin=dp(8); root.addView(secondsInput,ep);
 
-        LinearLayout permissions = card();
-        addSectionTitle(permissions, "فعال‌سازی");
-        permissions.addView(body("برای استفاده، سرویس را یک‌بار در تنظیمات اندروید روشن کن."), matchWrap());
-        enableButton = button("باز کردن تنظیمات دسترس‌پذیری", TEAL);
-        enableButton.setOnClickListener(v -> openAccessibilitySettings());
-        LinearLayout.LayoutParams ep = matchWrap(); ep.topMargin = dp(8);
-        permissions.addView(enableButton, ep);
-        Button appInfo = button("اطلاعات برنامه", Color.rgb(65, 94, 111));
-        appInfo.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))));
-        LinearLayout.LayoutParams aip = matchWrap(); aip.topMargin = dp(6);
-        permissions.addView(appInfo, aip);
-        root.addView(permissions, sectionParams());
+        LinearLayout quick=new LinearLayout(this); quick.setGravity(Gravity.CENTER); quick.setOrientation(LinearLayout.HORIZONTAL);
+        int[] values={3,5,10,15,30};
+        for(int v:values){ final int n=v; Button b=small(String.valueOf(v)); LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(0,dp(42),1); bp.setMargins(dp(3),dp(10),dp(3),0); quick.addView(b,bp); b.setOnClickListener(x->secondsInput.setText(String.valueOf(n))); }
+        root.addView(quick,params(-1,-2));
 
-        LinearLayout controls = card();
-        addSectionTitle(controls, "کنترل");
-        startButton = button("شروع دستی", Color.rgb(19, 145, 88));
-        startButton.setOnClickListener(v -> beginStart());
-        controls.addView(startButton, matchWrap());
-        pauseButton = button("مکث / ادامه", Color.rgb(65, 94, 111));
-        pauseButton.setOnClickListener(v -> togglePause());
-        LinearLayout.LayoutParams pp = matchWrap(); pp.topMargin = dp(7);
-        controls.addView(pauseButton, pp);
-        Button stop = button("توقف", RED);
-        stop.setOnClickListener(v -> stopNow("توقف توسط کاربر"));
-        LinearLayout.LayoutParams tp = matchWrap(); tp.topMargin = dp(7);
-        controls.addView(stop, tp);
-        Button panel = button("نمایش پنل شناور", Color.rgb(65, 94, 111));
-        panel.setOnClickListener(v -> {
-            if (!consentAccepted || !isAccessibilityServiceEnabled()) toast("ابتدا سرویس را فعال کن.");
-            else if (!TapAccessibilityService.showPanelFromUi()) toast("سرویس هنوز آماده نیست.");
-        });
-        LinearLayout.LayoutParams fp = matchWrap(); fp.topMargin = dp(7);
-        controls.addView(panel, fp);
-        root.addView(controls, sectionParams());
+        start=button("شروع شمارش",Color.rgb(8,126,114));
+        LinearLayout.LayoutParams bp=params(-1,dp(56)); bp.topMargin=dp(22); root.addView(start,bp);
+        start.setOnClickListener(v->startTimer());
+        pause=button("مکث",Color.rgb(65,94,111));
+        LinearLayout.LayoutParams pp=params(-1,dp(50)); pp.topMargin=dp(9); root.addView(pause,pp);
+        pause.setOnClickListener(v->togglePause()); pause.setEnabled(false);
 
-        setContentView(scroll);
-        getWindow().setStatusBarColor(Color.rgb(245, 248, 247));
-        getWindow().setNavigationBarColor(Color.rgb(245, 248, 247));
-        if (Build.VERSION.SDK_INT >= 26) getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
-        else if (Build.VERSION.SDK_INT >= 23) getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+        mark=button("ثبت واکنش من",Color.rgb(19,145,88));
+        LinearLayout.LayoutParams mp=params(-1,dp(50)); mp.topMargin=dp(9); root.addView(mark,mp);
+        mark.setEnabled(false); mark.setOnClickListener(v->recordReaction());
+
+        reaction=text("زمان واکنش: —",16,Color.rgb(22,45,40),true);
+        reaction.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams rp=params(-1,-2); rp.topMargin=dp(22); root.addView(reaction,rp);
+        TextView note=text("این برنامه فقط زمان‌سنج و هشداردهنده است؛ هیچ لمس خودکار یا کنترلی روی برنامه‌های دیگر انجام نمی‌دهد. زمان‌بندی اندروید ممکن است چند میلی‌ثانیه اختلاف داشته باشد.",12,Color.rgb(105,119,113),false);
+        note.setGravity(Gravity.CENTER); note.setLineSpacing(dp(3),1.05f);
+        LinearLayout.LayoutParams np=params(-1,-2); np.topMargin=dp(24); root.addView(note,np);
+
+        setContentView(root);
+        getWindow().setStatusBarColor(Color.rgb(244,248,246));
+        getWindow().setNavigationBarColor(Color.rgb(244,248,246));
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
     }
 
-    private LinearLayout card() {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        box.setPadding(dp(15), dp(14), dp(15), dp(14));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(Color.WHITE);
-        bg.setCornerRadius(dp(16));
-        bg.setStroke(dp(1), Color.rgb(218, 229, 224));
-        box.setBackground(bg);
-        return box;
-    }
-
-    private void addSectionTitle(LinearLayout parent, String value) {
-        TextView title = new TextView(this);
-        title.setText(value);
-        title.setTextSize(17);
-        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        title.setTextColor(INK);
-        title.setPadding(0, 0, 0, dp(8));
-        parent.addView(title, matchWrap());
-    }
-
-    private TextView body(String value) {
-        TextView text = new TextView(this);
-        text.setText(value);
-        text.setTextSize(13);
-        text.setTextColor(MUTED);
-        text.setLineSpacing(dp(2), 1.05f);
-        return text;
-    }
-
-    private TextView label(String value) {
-        TextView text = new TextView(this);
-        text.setText(value);
-        text.setTextSize(13);
-        text.setTextColor(INK);
-        text.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        return text;
-    }
-
-    private EditText numberField(LinearLayout parent, String title, String value) {
-        parent.addView(label(title), matchWrap());
-        EditText input = new EditText(this);
-        input.setText(value);
-        input.setSingleLine(true);
-        input.setTextSize(16);
-        input.setTextColor(INK);
-        input.setTextDirection(View.TEXT_DIRECTION_LTR);
-        input.setInputType(InputType.TYPE_CLASS_NUMBER);
-        input.setPadding(dp(12), dp(8), dp(12), dp(8));
-        input.setBackground(tintBox());
-        LinearLayout.LayoutParams p = matchWrap();
-        p.topMargin = dp(4);
-        p.bottomMargin = dp(10);
-        parent.addView(input, p);
-        return input;
-    }
-
-    private GradientDrawable tintBox() {
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(Color.rgb(247, 250, 248));
-        bg.setCornerRadius(dp(10));
-        bg.setStroke(dp(1), Color.rgb(211, 224, 218));
-        return bg;
-    }
-
-    private Button button(String text, int color) {
-        Button b = new Button(this);
-        b.setText(text);
-        b.setAllCaps(false);
-        b.setTextSize(15);
-        b.setTextColor(color == Color.rgb(231, 239, 235) ? INK : Color.WHITE);
-        b.setMinHeight(dp(48));
-        b.setBackground(round(color));
-        return b;
-    }
-
-    private GradientDrawable round(int color) {
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(color);
-        bg.setCornerRadius(dp(12));
-        return bg;
-    }
-
-    private LinearLayout.LayoutParams matchWrap() {
-        return new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-    }
-
-    private LinearLayout.LayoutParams sectionParams() {
-        LinearLayout.LayoutParams p = matchWrap();
-        p.bottomMargin = dp(12);
-        return p;
-    }
-
-    private int dp(int value) {
-        return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
-    }
-
-    private int[] screenSize() {
-        Point point = new Point();
-        WindowManager wm = (WindowManager) getSystemService(WINDOW_SERVICE);
-        if (wm != null && wm.getDefaultDisplay() != null) wm.getDefaultDisplay().getRealSize(point);
-        return new int[]{point.x, point.y};
-    }
-
-    private void updatePointStatus() {
-        if (pointStatus == null || prefs == null) return;
-        int[] size = screenSize();
-        try {
-            List<TapPoint> selected = TapPoint.parse(prefs.getString("points", ""), size[0], size[1]);
-            TapPoint p = selected.get(0);
-            pointStatus.setText("محل لمس انتخاب‌شده: " + p.x + "، " + p.y);
-        } catch (Exception e) {
-            pointStatus.setText("محل لمس انتخاب نشده؛ دکمه انتخاب محل لمس را بزن.");
-        }
-    }
-
-    private void applyConsentState() {
-        acceptButton.setEnabled(!consentAccepted);
-        acceptButton.setAlpha(consentAccepted ? 0.55f : 1f);
-        boolean enabled = consentAccepted;
-        enableButton.setEnabled(enabled);
-        startButton.setEnabled(enabled);
-        pauseButton.setEnabled(enabled);
-        if (choosePointButton != null) choosePointButton.setEnabled(enabled);
-        intervalInput.setEnabled(enabled);
-        limitInput.setEnabled(enabled);
-        countdownInput.setEnabled(enabled);
-        if (reminderButton != null) reminderButton.setEnabled(enabled);
-    }
-
-    private boolean isAccessibilityServiceEnabled() {
-        if (Settings.Secure.getInt(getContentResolver(), Settings.Secure.ACCESSIBILITY_ENABLED, 0) != 1) return false;
-        String enabledServices = Settings.Secure.getString(getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
-        if (TextUtils.isEmpty(enabledServices)) return false;
-        ComponentName expected = new ComponentName(this, TapAccessibilityService.class);
-        TextUtils.SimpleStringSplitter splitter = new TextUtils.SimpleStringSplitter(':');
-        splitter.setString(enabledServices);
-        for (String item : splitter) {
-            ComponentName component = ComponentName.unflattenFromString(item);
-            if (expected.equals(component)) return true;
-        }
-        return false;
-    }
-
-    private void openAccessibilitySettings() {
-        if (!consentAccepted) {
-            toast("ابتدا متن شفافیت را بپذیر.");
-            return;
-        }
-        startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
-    }
-
-    private void beginStart() {
-        if (!consentAccepted) {
-            toast("ابتدا متن شفافیت را بپذیر.");
-            return;
-        }
-        if (prefs.getBoolean("running", false) || prefs.getBoolean("counting_down", false)) {
-            toast("یک اجرا فعال است؛ ابتدا آن را متوقف کن.");
-            return;
-        }
-        if (!isAccessibilityServiceEnabled()) {
-            toast("ابتدا سرویس دسترس‌پذیری را در تنظیمات اندروید فعال کن.");
-            return;
-        }
-        if (!TapAccessibilityService.isConnected()) {
-            toast("سرویس هنوز آماده نشده است؛ چند ثانیه صبر کن یا آن را یک‌بار خاموش و روشن کن.");
-            return;
-        }
-
-        final int[] size = screenSize();
-        final List<TapPoint> points;
-        final int interval, limit, countdown;
-        try {
-            points = TapPoint.parse(prefs.getString("points", ""), size[0], size[1]);
-            interval = parseInt(intervalInput, "فاصله");
-            limit = parseInt(limitInput, "تعداد");
-            countdown = parseInt(countdownInput, "شمارش معکوس");
-            if (interval < 1 || interval > 6000) throw new IllegalArgumentException("فاصله باید بین ۱ تا ۶۰۰۰ میلی‌ثانیه باشد.");
-            if (limit < 0 || limit > 10000) throw new IllegalArgumentException("تعداد باید بین صفر تا ۱۰۰۰۰ باشد.");
-            if (countdown < 0 || countdown > 60) throw new IllegalArgumentException("شمارش معکوس باید بین صفر تا ۶۰ ثانیه باشد.");
-        } catch (Exception e) {
-            toast(e.getMessage() == null ? "تنظیمات معتبر نیست." : e.getMessage());
-            return;
-        }
-
-        Runnable begin = () -> {
-            long token = prefs.getLong("run_token", 0L) + 1L;
-            prefs.edit().putInt("interval", interval).putInt("limit", limit).putInt("countdown", countdown)
-                    .putInt("done", 0).putInt("point_index", 0).putLong("run_token", token)
-                    .putLong("start_at_elapsed", SystemClock.elapsedRealtime() + countdown * 1000L)
-                    .putBoolean("running", false).putBoolean("counting_down", true).putBoolean("paused", false)
-                    .putString("status_message", countdown == 0 ? "در حال آماده‌سازی" : "شمارش معکوس آغاز شد")
-                    .apply();
-            TapAccessibilityService.notifySettingsChanged();
-            toast("شروع زمان‌بندی شد؛ برای توقف از پنل شناور استفاده کن.");
-            refreshStatus();
-        };
-
-        if (limit == 0) {
-            new AlertDialog.Builder(this).setTitle("اجرای بدون محدودیت")
-                    .setMessage("تعداد لمس‌ها محدود نمی‌شود و فقط با توقف دستی پایان می‌یابد. مطمئن شو پنل توقف در دسترس است.")
-                    .setNegativeButton("انصراف", null)
-                    .setPositiveButton("تأیید و شروع", (dialog, which) -> begin.run()).show();
-        } else begin.run();
-    }
-
-    private void showReminderPicker() {
-        if (!consentAccepted) { toast("ابتدا متن شفافیت را بپذیر."); return; }
-        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
-                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 7302);
-            toast("اجازه اعلان را بده و دوباره روی تنظیم یادآور بزن.");
-            return;
-        }
-        Calendar now = Calendar.getInstance();
-        new TimePickerDialog(this, (view, hour, minute) -> {
-            Calendar target = Calendar.getInstance();
-            target.set(Calendar.HOUR_OF_DAY, hour);
-            target.set(Calendar.MINUTE, minute);
-            target.set(Calendar.SECOND, 0);
-            target.set(Calendar.MILLISECOND, 0);
-            if (target.getTimeInMillis() <= System.currentTimeMillis()) target.add(Calendar.DAY_OF_YEAR, 1);
-            scheduleReminder(target.getTimeInMillis());
-        }, now.get(Calendar.HOUR_OF_DAY), now.get(Calendar.MINUTE), true).show();
-    }
-
-    private void scheduleReminder(long triggerAtMillis) {
-        AlarmManager alarms = (AlarmManager) getSystemService(ALARM_SERVICE);
-        if (alarms == null) { toast("زمان‌بندی یادآور در این دستگاه در دسترس نیست."); return; }
-        Intent intent = new Intent(this, ReminderReceiver.class);
-        PendingIntent pending = PendingIntent.getBroadcast(this, 7301, intent,
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pending);
-        prefs.edit().putLong("reminder_at", triggerAtMillis).apply();
-        updateReminderStatus();
-        toast("یادآور ثبت شد؛ در آن زمان فقط اعلان می‌آید و شروع دستی است.");
-    }
-
-    private void cancelReminder() {
-        AlarmManager alarms = (AlarmManager) getSystemService(ALARM_SERVICE);
-        Intent intent = new Intent(this, ReminderReceiver.class);
-        PendingIntent pending = PendingIntent.getBroadcast(this, 7301, intent,
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        if (alarms != null) alarms.cancel(pending);
-        pending.cancel();
-        prefs.edit().remove("reminder_at").apply();
-        updateReminderStatus();
-        toast("یادآور لغو شد.");
-    }
-
-    private void updateReminderStatus() {
-        if (reminderStatus == null || prefs == null) return;
-        long at = prefs.getLong("reminder_at", 0L);
-        if (at <= System.currentTimeMillis()) {
-            reminderStatus.setText("یادآوری فعالی تنظیم نشده است. در زمان انتخاب‌شده فقط اعلان دریافت می‌کنی؛ شروع لمس همچنان باید با زدن دکمه شروع توسط خودت انجام شود.");
-        } else {
-            reminderStatus.setText("یادآور بعدی: " + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(new Date(at))
-                    + "\nاین اعلان فقط برنامه را باز می‌کند؛ هیچ لمسی خودکار شروع نمی‌شود.");
-        }
-    }
-
-    private int parseInt(EditText input, String name) {
-        String value = TapPoint.normalizeDigits(input.getText().toString().trim());
-        if (value.isEmpty()) throw new IllegalArgumentException(name + " را وارد کن.");
-        try {
-            return Integer.parseInt(value);
-        } catch (NumberFormatException e) {
-            throw new IllegalArgumentException(name + " باید عدد صحیح باشد.");
-        }
-    }
-
-    private void saveSettings() {
-        if (!consentAccepted) {
-            toast("ابتدا متن شفافیت را بپذیر.");
-            return;
-        }
-        if (prefs.getBoolean("running", false) || prefs.getBoolean("counting_down", false)) {
-            toast("برای تغییر تنظیمات، ابتدا اجرا را متوقف کن.");
-            return;
-        }
-        int[] size = screenSize();
-        try {
-            TapPoint.parse(prefs.getString("points", ""), size[0], size[1]);
-            int interval = parseInt(intervalInput, "فاصله");
-            int limit = parseInt(limitInput, "تعداد");
-            int countdown = parseInt(countdownInput, "شمارش معکوس");
-            if (interval < 1 || interval > 6000 || limit < 0 || limit > 10000 || countdown < 0 || countdown > 60) {
-                throw new IllegalArgumentException("مقادیر خارج از محدوده مجاز هستند.");
-            }
-            prefs.edit().putInt("interval", interval).putInt("limit", limit).putInt("countdown", countdown).apply();
-            toast("تنظیمات ذخیره شد.");
-        } catch (Exception e) {
-            toast(e.getMessage() == null ? "تنظیمات معتبر نیست." : e.getMessage());
-        }
+    private void startTimer() {
+        long seconds;
+        try { seconds=Long.parseLong(secondsInput.getText().toString().trim()); }
+        catch(Exception e){ seconds=0; }
+        if(seconds<1 || seconds>3600){ status.setText("عدد باید بین ۱ تا ۳۶۰۰ باشد"); return; }
+        handler.removeCallbacks(ticker);
+        remaining=seconds*1000L; deadline=SystemClock.elapsedRealtime()+remaining;
+        running=true; paused=false; alerted=false;
+        status.setText("شمارش در حال اجرا");
+        start.setText("شروع دوباره"); pause.setText("مکث");
+        pause.setEnabled(true); mark.setEnabled(false);
+        reaction.setText("زمان واکنش: —");
+        ticker.run();
     }
 
     private void togglePause() {
-        if (!prefs.getBoolean("running", false)) {
-            toast("پس از شروع اجرا می‌توانی مکث کنی.");
-            return;
-        }
-        boolean paused = !prefs.getBoolean("paused", false);
-        prefs.edit().putBoolean("paused", paused).putString("status_message", paused ? "مکث شد" : "ادامه اجرا").apply();
-        TapAccessibilityService.notifySettingsChanged();
-        refreshStatus();
+        if(!running && !paused) return;
+        if(!paused){ remaining=Math.max(0,deadline-SystemClock.elapsedRealtime()); paused=true; handler.removeCallbacks(ticker); status.setText("مکث شده"); pause.setText("ادامه"); clock.setText(format(remaining)); }
+        else { paused=false; deadline=SystemClock.elapsedRealtime()+remaining; status.setText("شمارش در حال اجرا"); pause.setText("مکث"); ticker.run(); }
     }
 
-    private void stopNow(String message) {
-        prefs.edit().putBoolean("running", false).putBoolean("counting_down", false)
-                .putBoolean("paused", false).putString("status_message", message).apply();
-        TapAccessibilityService.stopFromUi(message);
-        refreshStatus();
-        toast(message);
+    private void recordReaction() {
+        if(!alerted) return;
+        long ms=SystemClock.elapsedRealtime()-alertAt;
+        reaction.setText(String.format(Locale.US,"زمان واکنش: %.3f ثانیه",ms/1000.0));
+        mark.setEnabled(false);
+        status.setText("زمان واکنش ثبت شد");
     }
 
-    private void refreshStatus() {
-        if (serviceStatus == null) return;
-        boolean enabled = isAccessibilityServiceEnabled();
-        boolean connected = TapAccessibilityService.isConnected();
-        serviceStatus.setText("سرویس دسترس‌پذیری: " + (enabled ? (connected ? "فعال و آماده" : "فعال؛ در حال اتصال") : "غیرفعال"));
-        int[] size = screenSize();
-        updatePointStatus();
-        screenStatus.setText("ابعاد نمایشگر: " + size[0] + " × " + size[1] + " پیکسل");
-        String status = prefs.getString("status_message", "متوقف");
-        int done = prefs.getInt("done", 0);
-        boolean active = prefs.getBoolean("running", false) || prefs.getBoolean("counting_down", false);
-        runStatus.setText("وضعیت اجرا: " + status + "  |  لمس موفق: " + done);
-        if (startButton != null) startButton.setEnabled(consentAccepted && enabled && connected && !active);
-        if (enableButton != null) enableButton.setEnabled(consentAccepted);
-        if (pauseButton != null) pauseButton.setEnabled(consentAccepted && prefs.getBoolean("running", false));
-        if (choosePointButton != null) choosePointButton.setEnabled(consentAccepted && !active);
-        if (intervalInput != null) intervalInput.setEnabled(consentAccepted && !active);
-        if (limitInput != null) limitInput.setEnabled(consentAccepted && !active);
-        if (countdownInput != null) countdownInput.setEnabled(consentAccepted && !active);
+    private void signal() {
+        try {
+            Vibrator vibrator=(Vibrator)getSystemService(Context.VIBRATOR_SERVICE);
+            if(vibrator!=null && vibrator.hasVibrator()){
+                if(android.os.Build.VERSION.SDK_INT>=26) vibrator.vibrate(VibrationEffect.createWaveform(new long[]{0,180,100,260,100,420},-1));
+                else vibrator.vibrate(new long[]{0,180,100,260,100,420},-1);
+            }
+        } catch(Exception ignored){}
+        try { tone.startTone(ToneGenerator.TONE_PROP_ACK,650); } catch(Exception ignored){}
     }
 
-    private void toast(String value) {
-        Toast.makeText(this, value, Toast.LENGTH_LONG).show();
-    }
+    private String format(long ms){ return String.format(Locale.US,"%02d:%02d.%03d",ms/60000,(ms/1000)%60,ms%1000); }
+    private TextView text(String s,int size,int color,boolean bold){ TextView t=new TextView(this); t.setText(s); t.setTextSize(size); t.setTextColor(color); if(bold)t.setTypeface(Typeface.DEFAULT,Typeface.BOLD); return t; }
+    private LinearLayout.LayoutParams params(int w,int h){ return new LinearLayout.LayoutParams(w<0?w:dp(w),h<0?h:dp(h)); }
+    private int dp(int n){return (int)(n*getResources().getDisplayMetrics().density+0.5f);}
+    private Button button(String s,int c){Button b=new Button(this);b.setText(s);b.setAllCaps(false);b.setTextSize(16);b.setTextColor(Color.WHITE);b.setMinHeight(dp(48));GradientDrawable d=new GradientDrawable();d.setColor(c);d.setCornerRadius(dp(13));b.setBackground(d);return b;}
+    private Button small(String s){Button b=button(s,Color.rgb(225,237,231));b.setTextColor(Color.rgb(22,45,40));b.setTextSize(14);return b;}
+    @Override protected void onDestroy(){handler.removeCallbacks(ticker);if(tone!=null)tone.release();super.onDestroy();}
 }
