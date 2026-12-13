@@ -16,7 +16,6 @@ import android.graphics.drawable.GradientDrawable;
 
 public class MainActivity extends Activity {
     private TextView status;
-    private Button showButton;
     private int dp(float v){return (int)(v*getResources().getDisplayMetrics().density+0.5f);}
     private GradientDrawable bg(int color){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(14));return d;}
     private TextView label(String s,int size,int color,boolean bold){
@@ -29,7 +28,7 @@ public class MainActivity extends Activity {
     }
     @Override public void onCreate(Bundle b){
         super.onCreate(b);
-        LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setGravity( android.view.Gravity.CENTER_HORIZONTAL);
+        LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
         root.setPadding(dp(22),dp(28),dp(22),dp(24));root.setBackgroundColor(Color.rgb(245,248,247));root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         root.addView(label("کلیک‌یار",28,Color.rgb(24,49,43),true),new LinearLayout.LayoutParams(-1,-2));
         TextView desc=label("کمک‌لمس دستی با نشانگر شناور",15,Color.rgb(90,108,101),false);
@@ -40,12 +39,12 @@ public class MainActivity extends Activity {
         Button permission=button("فعال‌سازی دسترس‌پذیری",Color.rgb(65,94,111));
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,dp(54));p.topMargin=dp(16);card.addView(permission,p);
         permission.setOnClickListener(v->startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
-        showButton=button("نمایش نشانگر و پنل شناور",Color.rgb(8,126,114));
-        LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(-1,dp(58));sp.topMargin=dp(10);card.addView(showButton,sp);
-        showButton.setOnClickListener(v->{
+        Button show=button("نمایش نشانگر و پنل شناور",Color.rgb(8,126,114));
+        LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(-1,dp(58));sp.topMargin=dp(10);card.addView(show,sp);
+        show.setOnClickListener(v->{
             if(!isEnabled()){status.setText("ابتدا دسترس‌پذیری کلیک‌یار را فعال کن.");return;}
-            startService(new Intent(this,ManualTouchService.class).setAction(ManualTouchService.ACTION_SHOW));
-            status.setText("پنل شناور فعال شد؛ نشانگر را روی محل دلخواه بکش.");
+            if(!ManualTouchService.showFromActivity())status.setText("سرویس هنوز آماده نیست؛ چند ثانیه صبر کن و دوباره بزن.");
+            else status.setText("پنل شناور فعال شد؛ نشانگر را روی محل دلخواه بکش.");
         });
         TextView info=label("روش استفاده: نشانگر را روی محل موردنظر بگذار، سپس هر بار که خودت دکمهٔ «یک لمس» را بزنی، فقط یک لمس ثبت می‌شود. هیچ کلیک تکراری یا شروع خودکاری وجود ندارد.",14,Color.rgb(86,105,98),false);
         info.setLineSpacing(dp(4),1.05f);LinearLayout.LayoutParams ip=new LinearLayout.LayoutParams(-1,-2);ip.topMargin=dp(22);card.addView(info,ip);
