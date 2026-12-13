@@ -90,8 +90,8 @@ public class ManualTouchService extends AccessibilityService {\n    private stat
         busy=true;marker.setVisibility(View.INVISIBLE);Path path=new Path();path.moveTo(x,y);
         GestureDescription g=new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(path,0,45)).build();
         boolean ok=dispatchGesture(g,new GestureResultCallback(){
-            @Override public void onCompleted(GestureDescription d){busy=false;}
-            @Override public void onCancelled(GestureDescription d){busy=false;Toast.makeText(ManualTouchService.this,"لمس توسط سیستم لغو شد",Toast.LENGTH_SHORT).show();}
+            @Override public void onCompleted(GestureDescription d){busy=false;if(marker!=null)marker.setVisibility(View.VISIBLE);}
+            @Override public void onCancelled(GestureDescription d){busy=false;if(marker!=null)marker.setVisibility(View.VISIBLE);Toast.makeText(ManualTouchService.this,"لمس توسط سیستم لغو شد",Toast.LENGTH_SHORT).show();}
         },h);
         if(!ok){busy=false;if(marker!=null)marker.setVisibility(View.VISIBLE);Toast.makeText(this,"سیستم لمس را نپذیرفت",Toast.LENGTH_SHORT).show();}
     }
